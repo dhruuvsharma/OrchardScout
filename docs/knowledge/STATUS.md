@@ -7,7 +7,8 @@ notes. Update it whenever the plan changes (skill `kb-update`).
 
 - `main` (4848b17) holds the frozen reference code and the README results (classic world).
   See [[final-totals]] and [[frozen-code-is-the-reported-reference]].
-- Branch `realism` (main + explorer-v2 + realism work) is the development line, not pushed:
+- Branch `realism` (main + explorer-v2 + realism work) is the development line, pushed to
+  `origin/realism` on 2026-11-27 together with this knowledge base, `tools/kb.py` and CLAUDE.md:
   realistic world ([[realistic-world]]), tree size classes ([[tree-size-classes]]), hazard
   grid ([[hazard-grid]]), bump detection ([[bump-detection]]), overcast sky mask, GPU thermal
   guard + `tools/gpu_watchdog.py` ([[gpu-thermal-guard]]), fp16 depth default. README has a
@@ -25,8 +26,7 @@ notes. Update it whenever the plan changes (skill `kb-update`).
 2. Only 60-75 % of mapped trees get a size class (two close diameter measurements needed).
 3. Evaluate on more realistic orchards (medium #1-#7, a large one) before any held-out round;
    fresh realistic held-out seeds follow the registry (small 9+, medium 8+, large 4+).
-4. Decide whether to commit `docs/knowledge`, `tools/kb.py` and CLAUDE.md (still untracked;
-   the repo is public) and whether to merge `realism` into `main` or keep it a branch.
+4. Decide whether to merge `realism` into `main` or keep it a branch.
 
 ## Next steps (unchanged)
 
