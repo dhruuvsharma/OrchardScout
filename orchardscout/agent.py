@@ -2,8 +2,9 @@
 
 Input per step: one RGB frame. Prior: the nominal flight height (for depth scale).
 Output: the camera pose in the gravity-aligned map frame, the occupancy grid, the trunk
-landmark map (with a size class per tree), the hazard grid (bushes, low branches) and the
-current orchard size estimate.
+landmark map (with a size class per tree), the hazard grid (bushes, low branches), the
+current orchard size estimate and, if enabled, a 3-D voxel map (:mod:`orchardscout.voxels`)
+with colour and, given a per-pixel labeller, semantic classes.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from .perception import Frame, Perception
 from .size_estimation import OrchardEstimate, estimate_orchard
 from .trunk_vision import TrunkVisionConfig
 from .vo import VisualOdometry, VOConfig, VOStep
+from .voxels import VoxelConfig, VoxelMap
 
 
 @dataclass
@@ -34,6 +36,8 @@ class AgentConfig:
     tree_size: bool = True  # measure trunk diameters in the image (size classes)
     hazards: bool = True  # bushes, branches and other non-trunk obstacles
     colour_check: bool = True  # green clusters are bushes, not trunks
+    voxels: bool = False  # build the 3-D voxel map
+    voxel: VoxelConfig = field(default_factory=VoxelConfig)
 
 
 @dataclass
@@ -52,7 +56,10 @@ class Agent:
         depth_fn: Callable[[np.ndarray], np.ndarray],
         config: AgentConfig | None = None,
         seed: int = 0,
+        labeller: Callable[[Frame, np.ndarray], np.ndarray] | None = None,
     ) -> None:
+        """``labeller(frame, T_M_cam)`` (optional) gives per-pixel semantic classes for the
+        voxel map."""
         self.cfg = config or AgentConfig()
         self.depth_fn = depth_fn
         self.altitude = altitude
@@ -62,6 +69,9 @@ class Agent:
         self.mapper = Mapper(K, self.cfg.map, self.cfg.trunk, self.cfg.hazard, self.cfg.vision)
         self.T_M_cam: np.ndarray | None = None
         self.timings: dict[str, list[float]] = defaultdict(list)
+        self.voxmap = VoxelMap(self.cfg.voxel) if self.cfg.voxels else None
+        self.labeller = labeller
+        self.K = K
 
     def step(self, rgb: np.ndarray, T_override: np.ndarray | None = None) -> AgentStep:
         """Process one frame. ``T_override`` replaces the VO pose (diagnostics only)."""
@@ -91,6 +101,11 @@ class Agent:
             self.T_M_cam = self.vo.T_M_cam.copy()
             pose = self.T_M_cam
         t3 = time.perf_counter()
+        if self.voxmap is not None:
+            labels = self.labeller(frame, pose) if self.labeller is not None else None
+            self.voxmap.integrate(frame.depth, frame.map_mask, self.K, pose, rgb=frame.rgb,
+                                  labels=labels)
+            self.timings["voxels"].append(time.perf_counter() - t3)
         self.timings["depth"].append(t1 - t0)
         self.timings["vo"].append(t2 - t1)
         self.timings["map"].append(t3 - t2)

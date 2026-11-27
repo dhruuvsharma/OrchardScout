@@ -1,0 +1,218 @@
+"""The ground station: receives the drone's video, runs every model, flies the drone.
+
+Everything that needs compute runs here, on the ground computer: monocular depth, visual
+odometry, the 2-D maps, the 3-D voxel map, the image filters and the explorer. Commands
+(body-frame velocity and yaw rate) go back over the link, each stamped with the frame it
+was computed from.
+
+    python scripts/ground_station.py --link udp --out runs/net          # simulated drone
+    python scripts/ground_station.py --link tello --model da2-small     # a Tello (untested)
+    python scripts/ground_station.py --link video --video walk.mp4 --calib phone.json
+
+Outputs in ``--out`` (prefix ``--tag``): ``*_estimate.json`` (orchard size, tree classes,
+timing, link statistics), ``*_trajectory.npz``, ``*_map.png`` (2-D map), and the 3-D map
+as ``*_3d.html`` (interactive viewer), ``*_voxels.npz``, ``*_cubes.glb`` and ``*_cubes.ply``.
+No simulator ground truth is used here.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from orchardscout.agent import Agent, AgentConfig  # noqa: E402
+from orchardscout.explore import Explorer  # noqa: E402
+from orchardscout.export3d import cube_mesh, height_colors, save_glb, save_ply_mesh, save_viewer  # noqa: E402
+from orchardscout.filters import FrameAnalyzer  # noqa: E402
+from orchardscout.thermal import add_thermal_args, guard_from_args  # noqa: E402
+from orchardscout.trees import CLASS_NAMES  # noqa: E402
+from orchardscout.viz import compose_frame, render_map_panel  # noqa: E402
+
+
+def open_link(args):
+    if args.link == "udp":
+        from orchardscout.link.ground import UdpDroneLink
+
+        return UdpDroneLink(args.listen_port, args.drone_host, args.drone_port)
+    if args.link == "tello":
+        from orchardscout.link.tello import TelloLink
+
+        K = json.loads(Path(args.calib).read_text())["K"] if args.calib else None
+        return TelloLink(K=None if K is None else np.asarray(K), pitch_deg=args.pitch,
+                         altitude=args.altitude)
+    from orchardscout.link.video_file import VideoFileLink
+
+    return VideoFileLink(args.video, args.calib, every=args.every, pitch_deg=args.pitch,
+                         altitude=args.altitude)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("--link", default="udp", choices=["udp", "tello", "video"])
+    ap.add_argument("--listen-port", type=int, default=5600)
+    ap.add_argument("--drone-host", default="127.0.0.1")
+    ap.add_argument("--drone-port", type=int, default=5602)
+    ap.add_argument("--video", default=None)
+    ap.add_argument("--calib", default=None, help="camera calibration JSON (K, width, ...)")
+    ap.add_argument("--every", type=int, default=3, help="video: use every n-th frame")
+    ap.add_argument("--pitch", type=float, default=5.0, help="camera mount pitch, deg down")
+    ap.add_argument("--altitude", type=float, default=1.0, help="flight height, m")
+    ap.add_argument("--model", default="da2-small")
+    ap.add_argument("--precision", default="fp16", choices=["fp16", "fp32"])
+    ap.add_argument("--input-size", type=int, default=None)
+    ap.add_argument("--no-voxels", action="store_true")
+    ap.add_argument("--voxel", type=float, default=0.1)
+    ap.add_argument("--no-filters", action="store_true",
+                    help="no rule-based class labels for the voxels")
+    ap.add_argument("--no-explore", action="store_true", help="map only, never steer")
+    ap.add_argument("--max-frames", type=int, default=30000)
+    ap.add_argument("--show", action="store_true", help="live window (camera, depth, map)")
+    ap.add_argument("--out", default="runs/net")
+    ap.add_argument("--tag", default="ground")
+    add_thermal_args(ap)
+    args = ap.parse_args()
+    guard = guard_from_args(args)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    pre = out / args.tag
+
+    link = open_link(args)
+    cam = link.camera
+    K = np.asarray(cam["K"], float)
+    print(f"ground: camera {cam['width']}x{cam['height']}, pitch {cam['pitch_deg']} deg, "
+          f"flight height {cam['altitude']} m; depth model {args.model}", flush=True)
+    from orchardscout.depth import make_depth
+
+    depth_fn = make_depth(args.model, K, fp16=args.precision == "fp16",
+                          input_size=args.input_size)
+    cfg = AgentConfig(voxels=not args.no_voxels)
+    cfg.voxel.voxel = args.voxel
+    analyzer = None if args.no_filters else FrameAnalyzer(K)
+    last_info: dict = {}
+
+    def labeller(frame, pose):
+        info = analyzer(frame.rgb, frame.gray, frame.depth, frame.sky, pose,
+                        cam["altitude"])
+        last_info["info"] = info
+        return info.labels
+
+    agent = Agent(K, cam["pitch_deg"], cam["altitude"], depth_fn, cfg,
+                  labeller=None if analyzer is None else labeller)
+    explorer = None if args.no_explore else Explorer()
+
+    traj, seqs, lat = [], [], []
+    status, t0, n = "link_closed", time.perf_counter(), 0
+    idle = 0
+    v, w = np.zeros(2), 0.0
+    while n < args.max_frames:
+        fr = link.get_frame(timeout=2.0)
+        if fr is None:
+            if link.finished:
+                status = (getattr(link, "bye", None) or {}).get("status", "link_closed")
+                break
+            idle += 1
+            if idle > 60:
+                status = "no_video"
+                break
+            continue
+        idle = 0
+        n += 1
+        guard.step()
+        res = agent.step(fr.rgb)
+        if res.T_M_cam is None:  # no ground plane yet: turn slowly until one is visible
+            link.send_command(fr.seq, (0.0, 0.0), 0.3)
+            continue
+        traj.append(res.T_M_cam)
+        seqs.append(fr.seq)
+        if explorer is not None:
+            m = agent.mapper
+            samples = m.row_spacing_samples()
+            explorer.row_spacing = float(np.median(samples)) if len(samples) else None
+            explorer.need_spacing = not m.spacing_ready
+            explorer.row_dir = m.row_direction()
+            v, w = explorer.command(res.T_M_cam, m.grid,
+                                    m.trunks.provisional(explorer.cfg.relevance_min_obs),
+                                    m.trunks.provisional(3), agent.hazards())
+            done = explorer.done
+            link.send_command(fr.seq, v, w, mode="stop" if done else "fly",
+                              status=explorer.status if done else "")
+            if done:
+                status = explorer.status
+                break
+        lat.append(time.monotonic() - fr.received)
+        if n % 200 == 0:
+            e = agent.estimate()
+            print(f"ground: frame {fr.seq} ({n} processed) trees "
+                  f"{len(agent.mapper.trunks.confirmed())} rows {e.n_rows if e else None} "
+                  f"voxels {0 if agent.voxmap is None else agent.voxmap.n} blocks, "
+                  f"{time.perf_counter() - t0:.0f} s", flush=True)
+        if args.show:
+            e = agent.estimate()
+            panel = render_map_panel(agent.mapper.grid, agent.mapper.trunks.confirmed(),
+                                     np.array([T[:2, 3] for T in traj]), res.T_M_cam,
+                                     None if explorer is None else explorer.plan,
+                                     None if explorer is None else explorer.last_frontiers, e,
+                                     hazards=agent.hazards(), classes=agent.tree_classes())
+            img = compose_frame(fr.rgb, res.frame.depth, panel, caption="ground station")
+            cv2.imshow("OrchardScout ground station", cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
+            if cv2.waitKey(1) & 0xFF == 27:
+                status = "operator_stop"
+                link.send_command(fr.seq, (0.0, 0.0), 0.0, mode="stop", status=status)
+                break
+    wall = time.perf_counter() - t0
+    link_stats = getattr(link, "stats", {})
+    link.close()
+
+    # ------------------------------------------------------------ outputs
+    e = agent.estimate()
+    cls = agent.tree_classes()
+    result = {
+        "status": status, "frames_processed": n, "wall_s": round(wall, 1),
+        "model": args.model, "link": args.link, "link_stats": link_stats,
+        "processing_latency_ms": {"median": round(1000 * float(np.median(lat)), 1)
+                                  if lat else None,
+                                  "p95": round(1000 * float(np.percentile(lat, 95)), 1)
+                                  if lat else None},
+        "estimate": e.to_dict() if e else None,
+        "trees": {name: int(np.sum(cls == i)) for i, name in enumerate(CLASS_NAMES)}
+        | {"unmeasured": int(np.sum(cls < 0))},
+        "timing_ms": agent.timing_summary(), "gpu": guard.stats.to_dict(),
+    }
+    T = np.asarray(traj) if traj else np.zeros((0, 4, 4))
+    np.savez_compressed(f"{pre}_trajectory.npz", seq=np.asarray(seqs), T_M_cam=T,
+                        trunks=agent.mapper.trunks.confirmed(), tree_classes=cls,
+                        hazards=agent.hazards())
+    if len(T):
+        panel = render_map_panel(agent.mapper.grid, agent.mapper.trunks.confirmed(), T[:, :2, 3],
+                                 T[-1], None, None, e, hazards=agent.hazards(), classes=cls)
+        cv2.imwrite(f"{pre}_map.png", cv2.cvtColor(panel, cv2.COLOR_RGB2BGR))
+    if agent.voxmap is not None:
+        cloud = agent.voxmap.occupied()
+        result["voxels"] = {"occupied": len(cloud), "blocks": agent.voxmap.n,
+                            "memory_mb": round(agent.voxmap.memory_mb, 1),
+                            "voxel_m": cloud.voxel}
+        np.savez_compressed(f"{pre}_voxels.npz", centres=cloud.centres, rgb=cloud.rgb,
+                            cls=cloud.cls, hits=cloud.hits, logodds=cloud.logodds,
+                            voxel=cloud.voxel)
+        save_viewer(f"{pre}_3d.html", cloud, trajectory=T[:, :3, 3] if len(T) else None,
+                    title="OrchardScout 3-D map")
+        if len(cloud):
+            V, F, C = cube_mesh(cloud.centres, cloud.voxel, height_colors(cloud.centres[:, 2]))
+            save_glb(f"{pre}_cubes.glb", V, F, C)
+            save_ply_mesh(f"{pre}_cubes.ply", V, F, C)
+    Path(f"{pre}_estimate.json").write_text(json.dumps(result, indent=1))
+    print("ground:", json.dumps({k: result[k] for k in ("status", "frames_processed",
+                                                         "estimate", "trees")}), flush=True)
+
+
+if __name__ == "__main__":
+    main()

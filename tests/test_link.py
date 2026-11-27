@@ -1,0 +1,95 @@
+"""Drone link: framing, loss emulation, and a short lockstep flight over UDP loopback."""
+
+import threading
+
+import numpy as np
+
+from orchardscout.link.codec import JpegDecoder, JpegEncoder
+from orchardscout.link.transport import (
+    NetEmConfig,
+    Reassembler,
+    Sender,
+    fragment,
+    pack_json,
+    parse,
+    udp_socket,
+)
+
+
+def test_fragment_and_reassemble_in_any_order():
+    data = bytes(np.random.default_rng(0).integers(0, 256, 5000, dtype=np.uint8))
+    parts = fragment(7, 1.5, data)
+    assert len(parts) == 4
+    r = Reassembler()
+    out = None
+    for p in reversed(parts):
+        kind, hdr, payload = parse(p)
+        assert kind == "video"
+        out = r.add(hdr, payload) or out
+    assert out == (7, 1.5, data)
+
+
+def test_a_lost_fragment_loses_the_frame():
+    r = Reassembler(max_age=2)
+    parts = fragment(1, 0.0, b"x" * 3000)
+    for p in parts[:-1]:
+        _, hdr, payload = parse(p)
+        assert r.add(hdr, payload) is None
+    for k in range(2, 6):  # newer frames arrive whole
+        for p in fragment(k, 0.0, b"y" * 10):
+            _, hdr, payload = parse(p)
+            r.add(hdr, payload)
+    assert r.lost == 1 and r.completed == 4
+
+
+def test_json_messages_and_loss_rate():
+    kind, msg = parse(pack_json({"type": "cmd", "vx": 0.5}))
+    assert kind == "json" and msg["vx"] == 0.5
+    a = udp_socket()
+    s = Sender(a, NetEmConfig(loss=0.2), seed=1)
+    sent = sum(s.send(b"x", ("127.0.0.1", 9)) for _ in range(2000))
+    assert 0.75 < sent / 2000 < 0.85
+    s.close()
+    a.close()
+
+
+def test_jpeg_codec_roundtrip():
+    img = np.zeros((48, 64, 3), np.uint8)
+    img[:, 32:] = (200, 50, 20)
+    out = JpegDecoder().decode(JpegEncoder(64, 48, quality=95).encode(img))
+    assert out.shape == img.shape and np.abs(out.astype(int) - img).mean() < 4
+
+
+def test_lockstep_flight_over_loopback():
+    from orchardscout.link.ground import UdpDroneLink
+    from orchardscout.link.sim_drone import SimDroneConfig, SimDroneServer
+    from orchardscout.orchard import generate_layout, sample_start_pose
+    from orchardscout.sim import CameraConfig, OrchardSim
+
+    lay = generate_layout(1, "small")
+    sim = OrchardSim(lay, camera=CameraConfig(width=160, height=120), seed=1)
+    sim.reset(*sample_start_pose(lay, np.random.default_rng(1), "alley"))
+    vport, cport = 47611, 47612
+    server = SimDroneServer(sim, SimDroneConfig(video_port=vport, cmd_port=cport,
+                                                codec="jpeg", max_steps=6))
+    result = {}
+    def fly() -> None:
+        result.update(server.run())
+        sim.close()  # GL contexts must be released on the thread that made them
+
+    th = threading.Thread(target=fly, daemon=True)
+    th.start()
+    link = UdpDroneLink(vport, "127.0.0.1", cport, hello_timeout=20.0)
+    assert link.camera["width"] == 160
+    seen = []
+    for _ in range(6):
+        fr = link.get_frame(timeout=10.0)
+        assert fr is not None and fr.rgb.shape == (120, 160, 3)
+        assert fr.telemetry.get("frame") == fr.seq
+        seen.append(fr.seq)
+        link.send_command(fr.seq, (0.5, 0.0), 0.0)
+    th.join(timeout=20.0)
+    link.close()
+    assert seen == list(range(6))
+    assert result["status"] == "max_steps" and result["commands"] == 6
+    assert result["distance_m"] > 0.05
