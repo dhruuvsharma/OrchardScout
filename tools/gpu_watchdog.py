@@ -7,8 +7,12 @@ applies to itself only. This process watches the GPU for all of them: at ``--pau
 (60 C). Suspended runs lose no work and their results do not change (the simulator steps in
 lockstep with the agent).
 
-    .venv\\Scripts\\python tools\\gpu_watchdog.py              # until Ctrl+C
+    .venv\\Scripts\\python tools\\gpu_watchdog.py              # until Ctrl+C or the stop file
     .venv\\Scripts\\python tools\\gpu_watchdog.py --until-idle  # exit when no run is left
+    type nul > runs\\gpu_watchdog.stop                         # stop gracefully
+
+Do not kill it while it has runs suspended: they would stay frozen (resume them with
+``resume(pid)`` from this module).
 
 Windows: NtSuspendProcess / NtResumeProcess via ctypes; elsewhere SIGSTOP / SIGCONT.
 """
@@ -96,19 +100,43 @@ def main() -> None:
     ap.add_argument("--poll", type=float, default=0.25, help="s between temperature reads")
     ap.add_argument("--rescan", type=float, default=20.0, help="s between process scans")
     ap.add_argument("--until-idle", action="store_true", help="exit when no run is left")
+    ap.add_argument("--stop-file", default=str(ROOT / "runs" / "gpu_watchdog.stop"),
+                    help="create this file to stop gracefully (resumes every run first); "
+                         "killing the watchdog while runs are suspended leaves them frozen")
     args = ap.parse_args()
+    stop_file = Path(args.stop_file)
+    stop_file.unlink(missing_ok=True)
+    import threading
+
     read = default_reader()
-    pids, t_scan, paused, peak = [], 0.0, [], 0.0
+    state = {"pids": find_runs(args.match)}
+    stop = threading.Event()
+
+    def scan() -> None:  # the process scan takes 1-3 s; never let it stall temperature reads
+        while not stop.wait(args.rescan):
+            try:
+                state["pids"] = find_runs(args.match)
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pass
+
+    threading.Thread(target=scan, daemon=True).start()
+    paused, peak, t_beat = [], 0.0, time.monotonic()
     print(f"watchdog: GPU {read():.0f} C, suspend runs at {args.pause_at:.0f} C, resume at "
-          f"{args.resume_at:.0f} C", flush=True)
+          f"{args.resume_at:.0f} C; {len(state['pids'])} processes", flush=True)
     try:
         while True:
-            now = time.monotonic()
-            if not paused and now - t_scan > args.rescan:
-                pids, t_scan = find_runs(args.match), now
-                if args.until_idle and not pids:
-                    print(f"watchdog: no runs left; peak {peak:.0f} C", flush=True)
-                    return
+            pids = state["pids"]
+            if time.monotonic() - t_beat >= 60.0:
+                t_beat = time.monotonic()
+                print(f"{time.strftime('%H:%M:%S')} GPU {read():.0f} C, peak {peak:.0f} C, "
+                      f"{len(pids)} processes", flush=True)
+            if stop_file.exists():
+                stop_file.unlink(missing_ok=True)
+                print(f"watchdog: stop file found; peak {peak:.0f} C", flush=True)
+                return  # the finally block resumes anything still suspended
+            if args.until_idle and not pids and not paused:
+                print(f"watchdog: no runs left; peak {peak:.0f} C", flush=True)
+                return
             temp = read()
             peak = max(peak, temp)
             if not paused and temp >= args.pause_at and pids:
@@ -123,6 +151,7 @@ def main() -> None:
                 paused = []
             time.sleep(args.poll)
     finally:
+        stop.set()
         for p in paused:  # never leave a run suspended
             resume(p)
 
