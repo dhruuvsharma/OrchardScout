@@ -295,10 +295,15 @@ def main() -> None:
             if e is not None:
                 lines.append(f"estimate: {e.n_rows} rows, {e.length_m:.1f} m x {e.width_m:.1f} m, "
                              f"row spacing {e.row_spacing_m:.2f} m")
+            cls = agent.tree_classes()
+            if args.world == "realistic":
+                lines.append("trees: " + ", ".join(
+                    f"{n} {int(np.sum(cls == i))}" for i, n in enumerate(CLASS_NAMES))
+                    + f", unmeasured {int(np.sum(cls < 0))}   hazard cells {len(hazards)}")
             path_xy = np.array([T[:2, 3] for T in traj_est])
             panel = render_map_panel(agent.mapper.grid, trunks, path_xy, res.T_M_cam,
                                      explorer.plan, explorer.last_frontiers, e, text_lines=lines,
-                                     hazards=hazards, classes=agent.tree_classes())
+                                     hazards=hazards, classes=cls)
             frame = compose_frame(rgb, res.frame.depth, panel,
                                   caption="map: agent's own estimate (no ground truth)")
             writer.write(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))

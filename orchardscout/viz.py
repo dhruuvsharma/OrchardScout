@@ -47,6 +47,8 @@ def plot_trajectories(layout, p_gt, p_est, dist, err, path: str | Path, title: s
 
 CLASS_COLORS_HEX = ["#f2a541", "#d1495b", "#6a2c70"]  # small, medium, large
 CLASS_COLORS_RGB = [(242, 165, 65), (209, 73, 91), (150, 70, 170)]
+HAZARD_RGB = (250, 230, 20)  # yellow, outlined: distinct from the orange small trees
+HAZARD_HEX = "#f5d000"
 
 
 def plot_map(grid, trunks_w, gt_trunks, traj_gt, traj_est, corners_w, path, title="",
@@ -92,8 +94,8 @@ def plot_map(grid, trunks_w, gt_trunks, traj_gt, traj_est, corners_w, path, titl
             ax.add_patch(plt.Circle((x, y), r, fill=False, ec="#2b7a3d", lw=0.8, ls=":",
                                     label="true bushes / branches" if k == 0 else None))
     if hazards_w is not None and len(hazards_w):
-        ax.scatter(hazards_w[:, 0], hazards_w[:, 1], s=6, marker="s", c="#ff7f0e",
-                   label="mapped hazards")
+        ax.scatter(hazards_w[:, 0], hazards_w[:, 1], s=8, marker="s", c=HAZARD_HEX,
+                   edgecolors="#333333", linewidths=0.3, label="mapped hazards")
     if len(trunks_w) and trunk_classes is not None and len(trunk_classes) == len(trunks_w):
         names = ["small", "medium", "large"]
         un = trunk_classes < 0
@@ -199,7 +201,8 @@ def render_map_panel(grid, trunks, traj_xy, T_M_cam, plan=None, frontiers=None, 
     if hazards is not None and len(hazards):
         hs = max(1, int(0.1 * scale))
         for p in px(hazards):
-            cv2.rectangle(img, tuple(p - hs), tuple(p + hs), (255, 127, 14), -1)
+            cv2.rectangle(img, tuple(p - hs - 1), tuple(p + hs + 1), (40, 40, 40), -1)
+            cv2.rectangle(img, tuple(p - hs), tuple(p + hs), HAZARD_RGB, -1)
     r = max(2, int(0.2 * scale))
     for k, p in enumerate(px(trunks) if len(trunks) else []):
         col = (200, 50, 60)
@@ -217,6 +220,17 @@ def render_map_panel(grid, trunks, traj_xy, T_M_cam, plan=None, frontiers=None, 
     for k, line in enumerate(text_lines):
         cv2.putText(img, line, (10, 24 + 22 * k), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (240, 240, 240),
                     1, cv2.LINE_AA)
+    if classes is not None or hazards is not None:  # legend along the bottom edge
+        items = [("small", CLASS_COLORS_RGB[0]), ("medium", CLASS_COLORS_RGB[1]),
+                 ("large", CLASS_COLORS_RGB[2]), ("size unmeasured", (150, 150, 150)),
+                 ("hazard", HAZARD_RGB)]
+        x, y = 10, H - 34
+        cv2.rectangle(img, (0, y - 14), (W, y + 10), (25, 25, 25), -1)
+        for label, col in items:
+            cv2.circle(img, (x + 5, y - 2), 5, col, -1, cv2.LINE_AA)
+            cv2.putText(img, label, (x + 14, y + 3), cv2.FONT_HERSHEY_SIMPLEX, 0.45,
+                        (230, 230, 230), 1, cv2.LINE_AA)
+            x += 24 + 9 * len(label)
     return img
 
 
