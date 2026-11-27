@@ -489,7 +489,7 @@ python scripts/eval_vo.py --size medium --seed 2 --alleys 3            # odometr
 python scripts/run_explore.py --world realistic --size small --seed 0  # realistic world
 python scripts/eval_trunks.py --world realistic --size small --seed 1  # trunk position, size
 python tools/gpu_watchdog.py --match run_explore --pause-at 65         # during batches
-pytest                                                                 # 68 tests
+pytest                                                                 # 69 tests
 ```
 
 On a GTX 1650 the camera-only agent runs at ~2-3 steps per second with three runs sharing
@@ -516,7 +516,7 @@ orchardscout/
   agent.py                  everything that runs on the drone, in one step() call
   geometry.py, metrics.py, viz.py
 scripts/   run_explore, summarize, make_video, build_writeup, eval_depth, eval_vo, eval_mapping, ...
-tests/     68 tests (layout, geometry, simulator, realism, scale, VO, mapping, trunk fusion,
+tests/     69 tests (layout, geometry, simulator, realism, scale, VO, mapping, trunk fusion,
            hazards, size, explorer, thermal guard)
 docs/      figures, demo video, one-page write-up
 ```
