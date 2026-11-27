@@ -48,7 +48,7 @@ def main() -> None:
          f"{s.get('length_m_err_pct', float('nan')):+.1f} / "
          f"{s.get('width_m_err_pct', float('nan')):+.1f} %"),
         ("Flown", f"{res['distance_m']:.0f} m, {res['frames_processed']} frames"),
-        ("Cubes (10 cm)", f"{payload['n']:,}"),
+        ("Cubes shown (10 cm)", f"{payload['n']:,}"),
         ("Cubes within 20 cm of a true surface", f"{100 * m3.get('precision@0.2', 0):.0f} %"),
         ("Seen surfaces mapped (20 cm)", f"{100 * m3.get('recall@0.2', 0):.0f} %"),
         ("Link", "emulated Wi-Fi" if res.get("wifi") else "loss-free UDP"),
