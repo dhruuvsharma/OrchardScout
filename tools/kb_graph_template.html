@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OrchardScout knowledge graph</title>
+<style>
+:root{--bg:#fbfbfa;--fg:#1c1c1c;--muted:#6b6b6b;--panel:#f0efec;--edge:#c9c7c2}
+@media (prefers-color-scheme:dark){:root{--bg:#151515;--fg:#ececec;--muted:#a0a0a0;--panel:#1f1f1f;--edge:#4a4a4a}}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif}
+body{display:flex}#g{flex:1;min-width:0}
+#p{width:360px;max-width:45vw;padding:14px 16px;background:var(--panel);overflow:auto;box-sizing:border-box}
+#p h2{font-size:16px;margin:0 0 6px}#p .k{color:var(--muted);font-size:12px}
+#p pre{white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace}
+#q{width:100%;box-sizing:border-box;padding:6px;margin:8px 0;background:var(--bg);color:var(--fg);border:1px solid var(--edge)}
+.lg span{display:inline-block;margin-right:10px;font-size:12px}.lg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+text{font-size:10px;fill:var(--fg);pointer-events:none}a{color:inherit}
+@media (max-width:700px){body{flex-direction:column}#p{width:auto;max-width:none;height:40vh}}
+</style></head><body>
+<svg id="g"></svg>
+<div id="p"><h2>OrchardScout knowledge graph</h2>
+<div class="lg" id="lg"></div><input id="q" placeholder="Filter nodes…">
+<div id="d"><p class="k">Click a node to see its summary and links.</p></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script>
+const G = __DATA__;
+const C = {module:"#2f6db5",script:"#7a5bb5",test:"#8a8a8a",status:"#c0392b",concept:"#2e8b57",decision:"#c27c0e",experiment:"#16879a",failure:"#b03a6b"};
+document.getElementById("lg").innerHTML = Object.entries(C).map(([k,c])=>`<span><i style="background:${c}"></i>${k}</span>`).join("");
+const svg = d3.select("#g"), W = () => svg.node().clientWidth, H = () => svg.node().clientHeight;
+const nodes = G.nodes.map(n => ({...n})), byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+const links = G.edges.filter(e => byId[e.src] && byId[e.dst]).map(e => ({source:e.src, target:e.dst, kind:e.kind}));
+const root = svg.append("g");
+svg.call(d3.zoom().scaleExtent([0.2, 4]).on("zoom", ev => root.attr("transform", ev.transform)));
+const L = root.append("g").selectAll("line").data(links).join("line")
+  .attr("stroke", "var(--edge)").attr("stroke-dasharray", d => d.kind === "imports" ? null : "3 3");
+const N = root.append("g").selectAll("g").data(nodes).join("g").style("cursor", "pointer")
+  .call(d3.drag().on("start", (e,d) => {if(!e.active) sim.alphaTarget(.3).restart(); d.fx=d.x; d.fy=d.y;})
+    .on("drag", (e,d) => {d.fx=e.x; d.fy=e.y;}).on("end", (e,d) => {if(!e.active) sim.alphaTarget(0); d.fx=null; d.fy=null;}))
+  .on("click", (e,d) => show(d));
+N.append("circle").attr("r", d => d.kind === "module" ? 7 : 5).attr("fill", d => C[d.kind] || "#999");
+N.append("text").attr("x", 9).attr("y", 3).text(d => d.id);
+const sim = d3.forceSimulation(nodes).force("link", d3.forceLink(links).id(d => d.id).distance(55))
+  .force("charge", d3.forceManyBody().strength(-160)).force("center", d3.forceCenter(W()/2, H()/2))
+  .on("tick", () => { L.attr("x1", d => d.source.x).attr("y1", d => d.source.y).attr("x2", d => d.target.x).attr("y2", d => d.target.y);
+    N.attr("transform", d => `translate(${d.x},${d.y})`); });
+const esc = s => String(s ?? "").replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+function show(d) {
+  const out = links.filter(l => l.source.id === d.id).map(l => `${l.kind} → <a href="#" data-id="${l.target.id}">${l.target.id}</a>`);
+  const inn = links.filter(l => l.target.id === d.id).map(l => `<a href="#" data-id="${l.source.id}">${l.source.id}</a> → ${l.kind}`);
+  document.getElementById("d").innerHTML = `<h2>${esc(d.title)}</h2><div class="k">${d.kind} · ${esc(d.file)}:${d.line} · id <code>${esc(d.id)}</code></div>
+    <p>${esc(d.summary)}</p>${d.api && d.api.length ? `<p class="k">API: ${esc(d.api.join(", "))}</p>` : ""}
+    ${out.length ? `<p><b>Links out</b><br>${out.join("<br>")}</p>` : ""}${inn.length ? `<p><b>Links in</b><br>${inn.join("<br>")}</p>` : ""}
+    ${d.text ? `<pre>${esc(d.text)}</pre>` : ""}`;
+  document.querySelectorAll("#d a[data-id]").forEach(a => a.onclick = ev => { ev.preventDefault(); show(byId[a.dataset.id]); });
+  N.select("circle").attr("stroke", n => n.id === d.id ? "var(--fg)" : null).attr("stroke-width", 2);
+}
+document.getElementById("q").oninput = ev => { const q = ev.target.value.toLowerCase();
+  N.style("opacity", n => !q || (n.id + " " + n.title + " " + n.summary).toLowerCase().includes(q) ? 1 : .15); };
+</script></body></html>
