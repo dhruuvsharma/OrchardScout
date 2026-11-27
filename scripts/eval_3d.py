@@ -83,6 +83,9 @@ def main() -> None:
     ap.add_argument("--max-range", type=float, default=7.0)
     ap.add_argument("--sky", default="sun", choices=["sun", "overcast", "random"])
     ap.add_argument("--max-steps", type=int, default=8000)
+    ap.add_argument("--dump", default=None,
+                    help="save every frame (depth, masks, pose, colour, labels) to this "
+                         "directory for scripts/sweep_voxels.py")
     ap.add_argument("--tag", default="")
     ap.add_argument("--out", default="runs/eval3d")
     add_thermal_args(ap)
@@ -90,6 +93,8 @@ def main() -> None:
     guard = guard_from_args(args)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    if args.dump:
+        Path(args.dump).mkdir(parents=True, exist_ok=True)
     name = (f"{args.size}{args.seed}_a{args.alleys}_{args.depth}"
             f"{'-' + args.model if args.depth == 'net' else ''}_{args.pose}{args.tag}")
 
@@ -149,6 +154,13 @@ def main() -> None:
                 T_M_W = geo.make_T(Rz, res.T_M_cam[:3, 3] - Rz @ T_W[:3, 3])
                 R2, t2 = start_alignment_2d(res.T_M_cam, T_W)
             traj_est.append(res.T_M_cam[:3, 3].copy())
+            if args.dump:
+                f = res.frame
+                np.savez_compressed(
+                    Path(args.dump) / f"{n_frames:05d}.npz",
+                    depth=f.depth.astype(np.float16), mask=np.packbits(f.map_mask),
+                    T=res.T_M_cam, rgb=f.rgb, labels=seg_now.get("seg", np.zeros(1)).astype(
+                        np.uint8), shape=np.array(f.depth.shape))
             traj_gt.append(T_W[:3, 3].copy())
         x, y, _ = sim.state.pos
         v, w = follower.command(x, y, sim.state.yaw)
@@ -172,6 +184,10 @@ def main() -> None:
     recon_agl = np.column_stack([xy_w, cloud.centres[:, 2]])
     obj_pts, obj_cls = eval3d.gt_object_surfaces(layout)
     seen, seen_cls = observed.voxels()
+    if args.dump:
+        np.savez_compressed(Path(args.dump) / "truth.npz", obj=obj_pts.astype(np.float32),
+                            obj_cls=obj_cls, seen=seen, seen_cls=seen_cls, R2=R2, t2=t2,
+                            K=sim.K)
     scores = eval3d.score(recon_agl, obj_pts, obj_cls, seen, seen_cls)
     te = np.asarray(traj_est)
     tg = np.asarray(traj_gt)

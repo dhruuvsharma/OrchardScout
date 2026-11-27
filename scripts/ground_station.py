@@ -30,7 +30,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from orchardscout.agent import Agent, AgentConfig  # noqa: E402
 from orchardscout.explore import Explorer  # noqa: E402
-from orchardscout.export3d import cube_mesh, height_colors, save_glb, save_ply_mesh, save_viewer  # noqa: E402
+from orchardscout.export3d import (  # noqa: E402
+    cube_mesh,
+    height_colors,
+    render_png,
+    save_glb,
+    save_ply_mesh,
+    save_viewer,
+)
 from orchardscout.filters import FrameAnalyzer  # noqa: E402
 from orchardscout.thermal import add_thermal_args, guard_from_args  # noqa: E402
 from orchardscout.trees import CLASS_NAMES  # noqa: E402
@@ -209,6 +216,8 @@ def main() -> None:
             V, F, C = cube_mesh(cloud.centres, cloud.voxel, height_colors(cloud.centres[:, 2]))
             save_glb(f"{pre}_cubes.glb", V, F, C)
             save_ply_mesh(f"{pre}_cubes.ply", V, F, C)
+            render_png(f"{pre}_3d.png", cloud.centres, height_colors(cloud.centres[:, 2]),
+                       cloud.voxel, trajectory=T[:, :3, 3] if len(T) else None)
     Path(f"{pre}_estimate.json").write_text(json.dumps(result, indent=1))
     print("ground:", json.dumps({k: result[k] for k in ("status", "frames_processed",
                                                          "estimate", "trees")}), flush=True)

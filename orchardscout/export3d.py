@@ -151,6 +151,50 @@ def save_glb(path: str | Path, verts: np.ndarray, faces: np.ndarray,
         fh.write(struct.pack("<II", len(buf), 0x004E4942) + buf)
 
 
+def render_png(path: str | Path, centres: np.ndarray, colors: np.ndarray, voxel: float,
+               azimuth_deg: float = -50.0, elevation_deg: float = 35.0,
+               width: int = 1600, height: int = 1000, trajectory: np.ndarray | None = None,
+               background=(17, 21, 26)) -> None:
+    """A still image of the voxels as shaded cubes (oblique orthographic view)."""
+    import cv2
+
+    az, el = np.deg2rad(azimuth_deg), np.deg2rad(elevation_deg)
+    view = np.array([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)])
+    right = np.array([-np.sin(az), np.cos(az), 0.0])
+    up = np.cross(view, right)
+    corners = np.array([[x, y, z] for x in (-.5, .5) for y in (-.5, .5) for z in (-.5, .5)])
+    faces = {(0, 0, 1): [1, 3, 7, 5], (0, 0, -1): [0, 4, 6, 2], (1, 0, 0): [4, 5, 7, 6],
+             (-1, 0, 0): [0, 2, 3, 1], (0, 1, 0): [2, 6, 7, 3], (0, -1, 0): [0, 1, 5, 4]}
+    vis = [(np.array(n), idx) for n, idx in faces.items() if np.dot(n, view) > 0]
+    pts = np.column_stack([centres @ right, centres @ up])
+    lo, hi = pts.min(0) - voxel, pts.max(0) + voxel
+    scale = min((width - 40) / max(hi[0] - lo[0], 1e-6), (height - 40) / max(hi[1] - lo[1],
+                                                                               1e-6))
+    off = np.array([width, height]) / 2 - scale * (lo + hi) / 2
+
+    def to_px(p):
+        q = np.column_stack([p @ right, p @ up]) * scale + off
+        q[:, 1] = height - q[:, 1]
+        return q
+
+    img = np.full((height, width, 3), background, np.uint8)
+    order = np.argsort(centres @ view)  # far to near
+    cp = corners * voxel
+    light = np.array([0.4, -0.3, 0.86])
+    shade = {tuple(n): 0.55 + 0.45 * max(0.0, float(n @ light)) for n, _ in vis}
+    for i in order:
+        c = centres[i]
+        q = to_px(c + cp)
+        for n, idx in vis:
+            col = (np.asarray(colors[i], float) * shade[tuple(n)]).clip(0, 255)
+            cv2.fillConvexPoly(img, np.round(q[idx]).astype(np.int32), col.tolist(),
+                               lineType=cv2.LINE_AA)
+    if trajectory is not None and len(trajectory) > 1:
+        q = np.round(to_px(np.asarray(trajectory, float))).astype(np.int32)
+        cv2.polylines(img, [q], False, (245, 61, 255), 2, cv2.LINE_AA)
+    cv2.imwrite(str(path), cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
+
+
 def _b64(a: np.ndarray) -> str:
     return base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
 
@@ -326,4 +370,4 @@ paint();
 """
 
 __all__ = ["height_colors", "cube_mesh", "save_ply_points", "save_ply_mesh", "save_glb",
-           "viewer_payload", "save_viewer"]
+           "render_png", "viewer_payload", "save_viewer"]

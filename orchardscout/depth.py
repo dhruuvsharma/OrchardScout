@@ -162,7 +162,7 @@ class DA3Depth:
         focal = 0.5 * (self.K[0, 0] + self.K[1, 1]) * nw / w
         d = torch.nn.functional.interpolate(d, size=(h, w), mode="bilinear",
                                            align_corners=False)[0, 0] * focal / 300.0
-        sky = out.get("sky") if hasattr(out, "get") else None
+        sky = out["sky"] if "sky" in out else None
         if sky is not None:
             sky = torch.nn.functional.interpolate(sky.float().reshape(1, 1, nh, nw),
                                                   size=(h, w), mode="bilinear",
