@@ -50,6 +50,9 @@ class Perception:
         self.snap_max_range = snap_max_range
         self.ground = GroundPlaneScale(K, cam_pitch_deg, GroundPlaneConfig(altitude=altitude),
                                        seed=seed)
+        # image row of the horizon for a level camera at the mount pitch, with 15 px margin
+        # for roll and pitch in flight (helps the overcast sky rule)
+        self.horizon_row = float(K[1, 2] - K[1, 1] * np.tan(np.deg2rad(cam_pitch_deg))) - 15
         self._rays: np.ndarray | None = None
 
     def _pixel_rays(self, h: int, w: int) -> np.ndarray:
@@ -65,7 +68,7 @@ class Perception:
         if not np.isfinite(scale):
             scale = 1.0  # no ground seen yet; the caller should wait for a good fit
         depth = (raw_depth * scale).astype(np.float32)
-        sky = sky_mask(rgb)
+        sky = sky_mask(rgb, horizon_row=self.horizon_row)
         fit = self.ground.last_fit
         up = fit.normal.copy() if fit is not None and fit.ok else None
         if self.ground_snap and up is not None:

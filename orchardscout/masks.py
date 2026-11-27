@@ -6,17 +6,47 @@ import cv2
 import numpy as np
 
 
-def sky_mask(rgb: np.ndarray) -> np.ndarray:
+def sky_mask(rgb: np.ndarray, overcast: bool = True,
+             horizon_row: float | None = None) -> np.ndarray:
     """True where the pixel is sky.
 
-    A colour rule: sky is bright and bluish (blue above red and green), which grass,
-    leaves, bark and soil never are. It is enough for this simulator. On real footage a
-    segmentation network would replace it. The depth network gives sky a finite depth,
-    so these pixels must be removed before mapping.
+    Clear sky: a colour rule (bright, blue above red and green), which grass, leaves, bark
+    and soil never satisfy. Overcast sky is grey, so with ``overcast`` a second rule adds
+    regions of pixels that are bright, unsaturated and smooth (camera noise only, no
+    texture) and either reach the top or sides of the image, or lie wholly above
+    ``horizon_row`` (sky seen through gaps between crowns): leaves, bark and grass are
+    textured or saturated, and a bright grey patch on the ground is below the horizon. The
+    result then grows into adjacent bright grey pixels, which fail the texture test only
+    because their window overlaps a leaf edge. The depth network gives sky a finite depth,
+    so these pixels must be removed before mapping. On real footage a segmentation network
+    would be more robust (white buildings, poles against the sky).
     """
     img = rgb.astype(np.int16)
     r, g, b = img[..., 0], img[..., 1], img[..., 2]
     sky = (b > r + 15) & (b >= g) & (b > 150)
+    if overcast:
+        hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+        bright = hsv[..., 2] > 140
+        grey = hsv[..., 1] < 50
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
+        m1 = cv2.blur(gray, (7, 7))
+        m2 = cv2.blur(gray * gray, (7, 7))
+        smooth = (m2 - m1 * m1) < 36.0  # local std below 6 grey levels
+        cand = (bright & grey & smooth) | sky
+        n, lab, st, _ = cv2.connectedComponentsWithStats(cand.astype(np.uint8),
+                                                         connectivity=4)
+        h = rgb.shape[0]
+        border = np.concatenate([lab[0], lab[: h // 2, 0], lab[: h // 2, -1]])
+        keep = np.zeros(n, bool)
+        keep[np.unique(border[border > 0])] = True
+        if horizon_row is not None:  # bottom edge of the region above the horizon
+            above = (st[:, cv2.CC_STAT_TOP] + st[:, cv2.CC_STAT_HEIGHT] < horizon_row)
+            keep |= above & (st[:, cv2.CC_STAT_AREA] >= 20)
+        keep[0] = False
+        sky = sky | keep[lab]
+        grow = bright & grey
+        for _ in range(4):
+            sky = sky | (cv2.dilate(sky.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & grow
     sky = cv2.morphologyEx(sky.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     return sky.astype(bool)
 
