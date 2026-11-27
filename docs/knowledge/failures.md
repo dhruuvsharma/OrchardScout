@@ -189,3 +189,23 @@ Not seen yet; risks for [[real-video-test]]:
   fitted camera height is wrong. See [[depth-anything-3-not-adopted-for-now]].
 - Status: open (DA3 not used).
 
+## Lockstep deadlock after a lost key frame
+
+- Seen in: [[networked-flights-v1]], both Wi-Fi flights: "no_video" after 2 frames.
+- Cause: the first H.264 frame (the key frame) was lost; every later frame referenced it
+  and could not be decoded, so the ground station never answered, and the drone in
+  lockstep waited for an answer. Also: at 2.5 Mbit/s a frame is ~20 datagrams, so 1 %
+  datagram loss loses ~20 % of frames.
+- Status: fixed (691f7b7): the drone re-sends an unanswered frame after 1 s (up to 5 times),
+  the receiver ignores duplicates, the ground station answers unusable frames with "hold"
+  and asks for a key frame after a gap (the drone forces the next frame to an IDR frame),
+  and the bit rate is 1.2 Mbit/s. Loopback test with 15 % datagram loss.
+
+## Wires are invisible to the camera
+
+- Seen in: [[networked-flights-v1]]: most contacts were with trellis and fence wires (3 mm).
+- Cause: a 3 mm wire spans under a pixel at 1 m; monocular depth never sees it.
+- Status: open. Mapped posts in a line imply wires between them (a prior the planner
+  could use); a real drone needs to keep away from fences and trellis rows, or a sensor
+  that sees wires.
+

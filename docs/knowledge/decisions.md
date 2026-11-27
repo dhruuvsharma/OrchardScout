@@ -187,9 +187,9 @@ Revisit when. Mark replaced decisions "Superseded by [[...]]" instead of deletin
 
 - Date: 2026-11-27. Decision: parallax depth from optical flow is computed but not fused
   into the network depth.
-- Why: on a scripted farm flight with the odometry's poses it was less accurate than the
-  network on the same pixels (median relative error 9.3 % vs 5.6 %) and covered 17 % of the
-  pixels ([[filter-evaluation]]).
+- Why: on a scripted farm flight (two alleys) with the odometry's poses it was less
+  accurate than the network on the same pixels (median relative error 10.3 % vs 4.0 %) and
+  covered 35 % of the pixels ([[filter-evaluation]]).
 - Revisit when: with a longer baseline (keyframes), or for looming obstacles straight ahead.
 
 ## Farm world separate from the realistic world

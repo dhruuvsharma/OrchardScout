@@ -296,7 +296,7 @@ __all__ = ["VoxelConfig", "VoxelMap", "VoxelCloud", "with_trunk_columns"]
 
 
 def with_trunk_columns(cloud: VoxelCloud, trunks_xy: np.ndarray, diameters: np.ndarray,
-                       default_diameter: float = 0.15, z_top: float = 1.4,
+                       default_diameter: float = 0.15, z_top: float = 1.8,
                        z_bottom: float = 0.05, replace: bool = True,
                        trunk_class: int = 2) -> VoxelCloud:
     """Object-level completion: draw each mapped trunk as a solid column of voxels (its

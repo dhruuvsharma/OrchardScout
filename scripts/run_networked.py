@@ -79,15 +79,18 @@ def evaluate(drone: dict, ground_prefix: Path, voxel_eval: bool) -> dict:
                   for s, T in zip(tr["seq"], tr["T_M_cam"], strict=True) if int(s) in steps]
         res["pose_xy_error_m"] = {"median": round(float(np.median(xy_err)), 3),
                                   "max": round(float(np.max(xy_err)), 3)}
-        vf = Path(f"{ground_prefix}_voxels.npz")
         seen_f = Path(drone["_path"]).with_suffix(".seen.npz")
-        if vf.exists() and seen_f.exists():
-            v = np.load(vf)
-            c = v["centres"]
+        obj = ocls = None
+        for key, suffix in (("map3d", "voxels"), ("map3d_raw", "voxels_raw")):
+            vf = Path(f"{ground_prefix}_{suffix}.npz")
+            if not (vf.exists() and seen_f.exists()):
+                continue
+            if obj is None:
+                obj, ocls = eval3d.gt_object_surfaces(layout)
+                seen = np.load(seen_f)
+            c = np.load(vf)["centres"]
             recon = np.column_stack([c[:, :2] @ R2.T + t2, c[:, 2]])
-            obj, ocls = eval3d.gt_object_surfaces(layout)
-            seen = np.load(seen_f)
-            res["map3d"] = eval3d.score(recon, obj, ocls, seen["seen"], seen["cls"])
+            res[key] = eval3d.score(recon, obj, ocls, seen["seen"], seen["cls"])
     return res
 
 

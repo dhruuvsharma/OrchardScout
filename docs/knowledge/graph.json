@@ -8,7 +8,7 @@
    "line": 180,
    "anchor": "3-d-map-evaluation",
    "summary": "Date: 2026-11-27. Commits f776187 (perfect sensing), db66609 (network). Command: `eval_3d.py --size small --seed 2 --alleys 2 [--depth gt] [--pose gt]` ([[script:eval_3d]], scores [[3-d-map-scores]])…",
-   "text": "- Date: 2026-11-27. Commits f776187 (perfect sensing), db66609 (network). Command:\n  `eval_3d.py --size small --seed 2 --alleys 2 [--depth gt] [--pose gt]`\n  ([[script:eval_3d]], scores [[3-d-map-scores]]). Farm small #2, scripted route along two\n  alleys sidestepping clutter (574 frames, no contact), sunny, 10 cm voxels, 7 m range.\n- Perfect depth and pose: precision 0.92, recall 0.82, F 0.86 at 0.2 m (F 0.64 at 0.1 m,\n  0.93 at 0.3 m). Per class (P / R): ground 0.89 / 0.80, trunk 0.94 / 0.96, branch\n  0.96 / 0.58, foliage 0.99 / 0.89, undergrowth 0.98 / 0.77, structure 0.86 / 0.43.\n- Network depth (DA2 Small), perfect pose: 0.77 / 0.75 / F 0.76 (F 0.53 at 0.1 m, 0.83 at\n  0.3 m), 209 k voxels. Trunk 0.39 / 0.49, branch 0.71 / 0.58, foliage 0.59 / 0.65,\n  undergrowth 0.51 / 0.66, ground 0.92 / 0.84.\n- Camera only (network depth, visual odometry): 0.77 / 0.73 / F 0.75 (0.83 at 0.3 m); pose\n  error median 0.59 m, max 1.09 m. The surface scores barely move with the pose error,\n  because the error runs mostly along the rows, where repeated trees and flat ground hide a\n  shift: a limitation of surface-distance scores in an orchard.\n- Timing per frame: depth 37 ms (fp16), odometry 44 ms, 2-D maps 66 ms, voxels 26 ms.\n- Conclusion: the 3-D map is limited by monocular depth, worst on trunks (smeared into the\n  background at their edges) and thin branches. Next: tune range and evidence settings on a\n  dump ([[script:sweep_voxels]]), trunk columns from the trunk map, a larger depth model."
+   "text": "- Date: 2026-11-27. Commits f776187 (perfect sensing), db66609 (network). Command:\n  `eval_3d.py --size small --seed 2 --alleys 2 [--depth gt] [--pose gt]`\n  ([[script:eval_3d]], scores [[3-d-map-scores]]). Farm small #2, scripted route along two\n  alleys sidestepping clutter (574 frames, no contact), sunny, 10 cm voxels, 7 m range.\n- Perfect depth and pose: precision 0.92, recall 0.82, F 0.86 at 0.2 m (F 0.64 at 0.1 m,\n  0.93 at 0.3 m). Per class (P / R): ground 0.89 / 0.80, trunk 0.94 / 0.96, branch\n  0.96 / 0.58, foliage 0.99 / 0.89, undergrowth 0.98 / 0.77, structure 0.86 / 0.43.\n- Network depth (DA2 Small), perfect pose: 0.77 / 0.75 / F 0.76 (F 0.53 at 0.1 m, 0.83 at\n  0.3 m), 209 k voxels. Trunk 0.39 / 0.49, branch 0.71 / 0.58, foliage 0.59 / 0.65,\n  undergrowth 0.51 / 0.66, ground 0.92 / 0.84.\n- Camera only (network depth, visual odometry): 0.77 / 0.73 / F 0.75 (0.83 at 0.3 m); pose\n  error median 0.59 m, max 1.09 m. The surface scores barely move with the pose error,\n  because the error runs mostly along the rows, where repeated trees and flat ground hide a\n  shift: a limitation of surface-distance scores in an orchard.\n- Timing per frame: depth 37 ms (fp16), odometry 44 ms, 2-D maps 66 ms, voxels 26 ms.\n- Sweep on a dump of the network / perfect-pose flight ([[script:sweep_voxels]], 24\n  settings: range 4 / 5.5 / 7 m, 2 or 3 frames, threshold 1.2 or 2.0, extra edge mask):\n  the defaults (7 m, 2, 1.2, none) have the best F (0.760); stricter settings raise\n  precision (up to 0.89) but lose more recall (down to 0.47).\n- Trunk columns from the trunk map (replayed on the dump: 51 trunks, 16 with a measured\n  diameter): F 0.760 -> 0.765 (columns to 1.8 m, replacing voxels within the radius + 0.2\n  m), trunk precision 0.39 -> 0.49, trunk recall 0.49 -> 0.47. Used for the exported world.\n- Larger depth networks, perfect pose (d807a4c): DA2 Base F 0.757 (58 ms per frame); DA2\n  Large F 0.814 (P 0.84, R 0.79; F 0.59 at 0.1 m, 0.89 at 0.3 m), trunk 0.51 / 0.63,\n  foliage 0.77 / 0.70, undergrowth 0.78 / 0.73; 123 ms per frame (fp16).\n- Conclusion: the 3-D map is limited by monocular depth, worst on trunks (smeared into the\n  background at their edges) and thin branches; DA2 Large is the clearest gain."
   },
   {
    "id": "3-d-map-scores",
@@ -124,7 +124,7 @@
    "kind": "experiment",
    "title": "Depth Anything 3 check",
    "file": "docs/knowledge/experiments.md",
-   "line": 201,
+   "line": 210,
    "anchor": "depth-anything-3-check",
    "summary": "Date: 2026-11-27. 6-12 farm frames (small #3), sunny. DA2 Small: 31 ms, after the ground-plane scale median relative error 4.3 %. DA3 Metric Large (fp16, input 504): 90 ms, 2.2 GB; raw output within…",
    "text": "- Date: 2026-11-27. 6-12 farm frames (small #3), sunny. DA2 Small: 31 ms, after the\n  ground-plane scale median relative error 4.3 %. DA3 Metric Large (fp16, input 504):\n  90 ms, 2.2 GB; raw output within 20 % of metric (gt / pred 0.79-0.83), 6.7 % error with a\n  perfect per-image scale, but the ground-plane scale fails (1.39 instead of 0.80: its\n  nearest ground is tilted ~13 deg). See [[depth-anything-3-not-adopted-for-now]]."
@@ -287,6 +287,16 @@
    "anchor": "farm-world-separate-from-the-realistic-world",
    "summary": "Date: 2026-11-27. Decision: the farm world is a third world; `classic` and `realistic` are unchanged.",
    "text": "- Date: 2026-11-27. Decision: the farm world is a third world; `classic` and `realistic`\n  are unchanged.\n- Why: their results (README) stay reproducible; the farm world can change while it is\n  developed."
+  },
+  {
+   "id": "filter-evaluation",
+   "kind": "experiment",
+   "title": "Filter evaluation",
+   "file": "docs/knowledge/experiments.md",
+   "line": 218,
+   "anchor": "filter-evaluation",
+   "summary": "Date: 2026-11-27. Commit db66609 (labeller rules; recorded as d807a4c, same filter code). `eval_filters.py --size small --seed 2 --alleys 2 [--depth gt --pose gt]` ([[script:eval_filters]], [[image-f…",
+   "text": "- Date: 2026-11-27. Commit db66609 (labeller rules; recorded as d807a4c, same filter code).\n  `eval_filters.py --size small --seed 2 --alleys 2 [--depth gt --pose gt]`\n  ([[script:eval_filters]], [[image-filters]]). Farm small #2, two alleys, every 3rd frame\n  scored (185 frames); true pixel shares: ground 57 %, sky 24 %, foliage 12 %, trunk 3 %,\n  undergrowth 2 %, branch 0.8 %, structure 0.8 %.\n- Camera only: pixel accuracy 0.87; IoU sky 0.85, ground 0.83, foliage 0.91, trunk 0.45,\n  undergrowth 0.22, branch 0.17, structure 0.15, rock 0.00.\n- Perfect depth and pose (rules limited only by colour and geometry): accuracy 0.91; sky\n  0.85, ground 0.89, foliage 0.91, trunk 0.60, undergrowth 0.48, branch 0.13, structure\n  0.20.\n- A first run (before the route sidestepped clutter, stuck at a bush) showed upper trunks\n  labelled branch (32 %) and green ground labelled undergrowth (13 %); rules changed in\n  db66609 (trunks up to 2.6 m; grass stays ground unless raised and not flat).\n- Motion-parallax depth: 35 % of pixels usable (parallax >= 1 deg); median relative error\n  10.3 % against 4.0 % for the network on the same pixels (perfect pose: 7.3 %).\n- Conclusion: sky, ground and foliage are reliable from rules; trunks half right; branches,\n  structures, rocks and undergrowth need more than colour and geometry (a learned\n  segmentation). Parallax depth stays a separate cue\n  ([[motion-parallax-depth-kept-as-a-separate-cue]])."
   },
   {
    "id": "filters",
@@ -607,6 +617,16 @@
    "text": "- Seen in: large #0 camera only, first attempt: stuck after 585 m with 75 % seen.\n- Cause: parked next to a trunk, every new plan began with the same short hop past it, which\n  the safety layer refused ([[safety-layer-and-stall-watchdog]]).\n- Status: the watchdog (4bc91dc) ends such runs as \"stuck\"; `explorer-v2` escapes instead."
   },
   {
+   "id": "lockstep-deadlock-after-a-lost-key-frame",
+   "kind": "failure",
+   "title": "Lockstep deadlock after a lost key frame",
+   "file": "docs/knowledge/failures.md",
+   "line": 192,
+   "anchor": "lockstep-deadlock-after-a-lost-key-frame",
+   "summary": "Seen in: [[networked-flights-v1]], both Wi-Fi flights: \"no_video\" after 2 frames.",
+   "text": "- Seen in: [[networked-flights-v1]], both Wi-Fi flights: \"no_video\" after 2 frames.\n- Cause: the first H.264 frame (the key frame) was lost; every later frame referenced it\n  and could not be decoded, so the ground station never answered, and the drone in\n  lockstep waited for an answer. Also: at 2.5 Mbit/s a frame is ~20 datagrams, so 1 %\n  datagram loss loses ~20 % of frames.\n- Status: fixed (691f7b7): the drone re-sends an unanswered frame after 1 s (up to 5 times),\n  the receiver ignores duplicates, the ground station answers unusable frames with \"hold\"\n  and asks for a key frame after a gap (the drone forces the next frame to an IDR frame),\n  and the bit rate is 1.2 Mbit/s. Loopback test with 15 % datagram loss."
+  },
+  {
    "id": "low-branch-contacts",
    "kind": "failure",
    "title": "Low branch contacts",
@@ -673,7 +693,7 @@
    "line": 186,
    "anchor": "motion-parallax-depth-kept-as-a-separate-cue",
    "summary": "Date: 2026-11-27. Decision: parallax depth from optical flow is computed but not fused into the network depth.",
-   "text": "- Date: 2026-11-27. Decision: parallax depth from optical flow is computed but not fused\n  into the network depth.\n- Why: on a scripted farm flight with the odometry's poses it was less accurate than the\n  network on the same pixels (median relative error 9.3 % vs 5.6 %) and covered 17 % of the\n  pixels ([[filter-evaluation]]).\n- Revisit when: with a longer baseline (keyframes), or for looming obstacles straight ahead."
+   "text": "- Date: 2026-11-27. Decision: parallax depth from optical flow is computed but not fused\n  into the network depth.\n- Why: on a scripted farm flight (two alleys) with the odometry's poses it was less\n  accurate than the network on the same pixels (median relative error 10.3 % vs 4.0 %) and\n  covered 35 % of the pixels ([[filter-evaluation]]).\n- Revisit when: with a longer baseline (keyframes), or for looming obstacles straight ahead."
   },
   {
    "id": "mujoco-instead-of-isaac-sim",
@@ -694,6 +714,16 @@
    "anchor": "narrow-ground-band",
    "summary": "Decision: fit the ground plane to the bottom 12 % of the image, not 28 %.",
    "text": "- Decision: fit the ground plane to the bottom 12 % of the image, not 28 %.\n- Why: the network compresses depth with distance even on flat ground; the wide band biased\n  depth 3-5 % short at 0-4 m and odometry scale by about 4 %; 12 % gives 0-2 %.\n- Rejected: a joint fit of scale, depth compression and plane tilt (not identifiable)."
+  },
+  {
+   "id": "networked-flights-v1",
+   "kind": "experiment",
+   "title": "Networked flights v1",
+   "file": "docs/knowledge/experiments.md",
+   "line": 240,
+   "anchor": "networked-flights-v1",
+   "summary": "Date: 2026-11-27. Commit bfb6f3f (`runs/net_v1`, [[script:run_networked]]): drone and ground station as two processes on UDP, H.264 at 2.5 Mbit/s, lockstep, DA2 Small, voxels and filters on, farm wor…",
+   "text": "- Date: 2026-11-27. Commit bfb6f3f (`runs/net_v1`, [[script:run_networked]]): drone and\n  ground station as two processes on UDP, H.264 at 2.5 Mbit/s, lockstep, DA2 Small,\n  voxels and filters on, farm world.\n- Loss-free link: small #0 explored, rows 6/6, length +16.4 %, width +8.7 %, 213 m, 3\n  contacts (0.3 s, fence / trellis wires), 3-D map P / R / F 0.80 / 0.58 / 0.67 at 0.2 m,\n  pose error median 1.25 m (max 18 m: one odometry jump); small #2 explored, 6/6, +15.6 % /\n  +2.6 %, 406 m, 13 contacts (1.8 s: wires, one crown, one trunk), 0.72 / 0.67 / 0.69, pose\n  error median 3.9 m. Command latency 203-219 ms median (ground processing per frame).\n- Real time at half speed (`--mode realtime --time-scale 0.5`), small #1: explored but 7/5\n  rows, +44.5 % / +53.8 %, pose error median 3.2 m; the ground station processed about every\n  other frame (latency 344 ms, 2 frames), 36 hover steps.\n- Emulated Wi-Fi (small #1, medium #0): both stopped after 2 frames\n  ([[lockstep-deadlock-after-a-lost-key-frame]]).\n- Conclusion: the link works; odometry drift in the farm world is much larger than in the\n  other worlds (lengths +16 % against +2-8 %), and the drone explores the headlands with\n  their fences, sheds and hedges, so it flies further. In-process runs separate the link's\n  share (compression) from the world's."
   },
   {
    "id": "next-steps-unchanged",
@@ -1478,7 +1508,8 @@
     "test_json_messages_and_loss_rate()",
     "test_jpeg_codec_roundtrip()",
     "test_lockstep_flight_over_loopback()",
-    "test_video_file_source_and_undistortion()"
+    "test_video_file_source_and_undistortion()",
+    "test_lossy_h264_lockstep_recovers_with_key_frames()"
    ]
   },
   {
@@ -1897,6 +1928,16 @@
     "VoxelMap",
     "with_trunk_columns()"
    ]
+  },
+  {
+   "id": "wires-are-invisible-to-the-camera",
+   "kind": "failure",
+   "title": "Wires are invisible to the camera",
+   "file": "docs/knowledge/failures.md",
+   "line": 204,
+   "anchor": "wires-are-invisible-to-the-camera",
+   "summary": "Seen in: [[networked-flights-v1]]: most contacts were with trellis and fence wires (3 mm).",
+   "text": "- Seen in: [[networked-flights-v1]]: most contacts were with trellis and fence wires (3 mm).\n- Cause: a 3 mm wire spans under a pixel at 1 m; monocular depth never sees it.\n- Status: open. Mapped posts in a line imply wires between them (a prior the planner\n  could use); a real drone needs to keep away from fences and trellis rows, or a sensor\n  that sees wires."
   }
  ],
  "edges": [
@@ -2181,6 +2222,21 @@
    "kind": "link"
   },
   {
+   "src": "filter-evaluation",
+   "dst": "image-filters",
+   "kind": "link"
+  },
+  {
+   "src": "filter-evaluation",
+   "dst": "motion-parallax-depth-kept-as-a-separate-cue",
+   "kind": "link"
+  },
+  {
+   "src": "filter-evaluation",
+   "dst": "script:eval_filters",
+   "kind": "link"
+  },
+  {
    "src": "filters",
    "dst": "scene",
    "kind": "imports"
@@ -2367,6 +2423,11 @@
   },
   {
    "src": "image-filters",
+   "dst": "filter-evaluation",
+   "kind": "link"
+  },
+  {
+   "src": "image-filters",
    "dst": "filters",
    "kind": "link"
   },
@@ -2393,6 +2454,11 @@
   {
    "src": "livelock-beside-a-trunk",
    "dst": "safety-layer-and-stall-watchdog",
+   "kind": "link"
+  },
+  {
+   "src": "lockstep-deadlock-after-a-lost-key-frame",
+   "dst": "networked-flights-v1",
    "kind": "link"
   },
   {
@@ -2436,6 +2502,11 @@
    "kind": "imports"
   },
   {
+   "src": "motion-parallax-depth-kept-as-a-separate-cue",
+   "dst": "filter-evaluation",
+   "kind": "link"
+  },
+  {
    "src": "mujoco-instead-of-isaac-sim",
    "dst": "orchard",
    "kind": "link"
@@ -2448,6 +2519,16 @@
   {
    "src": "mujoco-instead-of-isaac-sim",
    "dst": "sim",
+   "kind": "link"
+  },
+  {
+   "src": "networked-flights-v1",
+   "dst": "lockstep-deadlock-after-a-lost-key-frame",
+   "kind": "link"
+  },
+  {
+   "src": "networked-flights-v1",
+   "dst": "script:run_networked",
    "kind": "link"
   },
   {
@@ -3066,6 +3147,11 @@
    "kind": "imports"
   },
   {
+   "src": "script:ground_station",
+   "dst": "voxels",
+   "kind": "imports"
+  },
+  {
    "src": "script:make_map_page",
    "dst": "export3d",
    "kind": "imports"
@@ -3118,6 +3204,11 @@
   {
    "src": "script:run_explore",
    "dst": "orchard",
+   "kind": "imports"
+  },
+  {
+   "src": "script:run_explore",
+   "dst": "scene",
    "kind": "imports"
   },
   {
@@ -3673,6 +3764,11 @@
   {
    "src": "voxel-map",
    "dst": "voxels",
+   "kind": "link"
+  },
+  {
+   "src": "wires-are-invisible-to-the-camera",
+   "dst": "networked-flights-v1",
    "kind": "link"
   }
  ]

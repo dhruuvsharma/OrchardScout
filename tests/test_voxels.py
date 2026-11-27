@@ -96,4 +96,4 @@ def test_trunk_columns_replace_smeared_trunk_voxels():
     near = np.hypot(out.centres[:, 0] - 1.0, out.centres[:, 1] - 1.0)
     assert near[out.cls == 2].max() <= 0.1 + 0.08  # only the column, inside its radius
     assert (np.abs(out.centres - [3.05, 3.05, 0.05]).sum(1) < 1e-9).any()  # others kept
-    assert out.centres[:, 2].max() < 1.4
+    assert out.centres[:, 2].max() < 1.8

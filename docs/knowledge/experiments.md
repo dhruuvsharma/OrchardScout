@@ -194,9 +194,18 @@ medium 8 and up, large 4 and up. Update this list after every round. See
   because the error runs mostly along the rows, where repeated trees and flat ground hide a
   shift: a limitation of surface-distance scores in an orchard.
 - Timing per frame: depth 37 ms (fp16), odometry 44 ms, 2-D maps 66 ms, voxels 26 ms.
+- Sweep on a dump of the network / perfect-pose flight ([[script:sweep_voxels]], 24
+  settings: range 4 / 5.5 / 7 m, 2 or 3 frames, threshold 1.2 or 2.0, extra edge mask):
+  the defaults (7 m, 2, 1.2, none) have the best F (0.760); stricter settings raise
+  precision (up to 0.89) but lose more recall (down to 0.47).
+- Trunk columns from the trunk map (replayed on the dump: 51 trunks, 16 with a measured
+  diameter): F 0.760 -> 0.765 (columns to 1.8 m, replacing voxels within the radius + 0.2
+  m), trunk precision 0.39 -> 0.49, trunk recall 0.49 -> 0.47. Used for the exported world.
+- Larger depth networks, perfect pose (d807a4c): DA2 Base F 0.757 (58 ms per frame); DA2
+  Large F 0.814 (P 0.84, R 0.79; F 0.59 at 0.1 m, 0.89 at 0.3 m), trunk 0.51 / 0.63,
+  foliage 0.77 / 0.70, undergrowth 0.78 / 0.73; 123 ms per frame (fp16).
 - Conclusion: the 3-D map is limited by monocular depth, worst on trunks (smeared into the
-  background at their edges) and thin branches. Next: tune range and evidence settings on a
-  dump ([[script:sweep_voxels]]), trunk columns from the trunk map, a larger depth model.
+  background at their edges) and thin branches; DA2 Large is the clearest gain.
 
 ## Depth Anything 3 check
 
@@ -205,4 +214,46 @@ medium 8 and up, large 4 and up. Update this list after every round. See
   90 ms, 2.2 GB; raw output within 20 % of metric (gt / pred 0.79-0.83), 6.7 % error with a
   perfect per-image scale, but the ground-plane scale fails (1.39 instead of 0.80: its
   nearest ground is tilted ~13 deg). See [[depth-anything-3-not-adopted-for-now]].
+
+## Filter evaluation
+
+- Date: 2026-11-27. Commit db66609 (labeller rules; recorded as d807a4c, same filter code).
+  `eval_filters.py --size small --seed 2 --alleys 2 [--depth gt --pose gt]`
+  ([[script:eval_filters]], [[image-filters]]). Farm small #2, two alleys, every 3rd frame
+  scored (185 frames); true pixel shares: ground 57 %, sky 24 %, foliage 12 %, trunk 3 %,
+  undergrowth 2 %, branch 0.8 %, structure 0.8 %.
+- Camera only: pixel accuracy 0.87; IoU sky 0.85, ground 0.83, foliage 0.91, trunk 0.45,
+  undergrowth 0.22, branch 0.17, structure 0.15, rock 0.00.
+- Perfect depth and pose (rules limited only by colour and geometry): accuracy 0.91; sky
+  0.85, ground 0.89, foliage 0.91, trunk 0.60, undergrowth 0.48, branch 0.13, structure
+  0.20.
+- A first run (before the route sidestepped clutter, stuck at a bush) showed upper trunks
+  labelled branch (32 %) and green ground labelled undergrowth (13 %); rules changed in
+  db66609 (trunks up to 2.6 m; grass stays ground unless raised and not flat).
+- Motion-parallax depth: 35 % of pixels usable (parallax >= 1 deg); median relative error
+  10.3 % against 4.0 % for the network on the same pixels (perfect pose: 7.3 %).
+- Conclusion: sky, ground and foliage are reliable from rules; trunks half right; branches,
+  structures, rocks and undergrowth need more than colour and geometry (a learned
+  segmentation). Parallax depth stays a separate cue
+  ([[motion-parallax-depth-kept-as-a-separate-cue]]).
+
+## Networked flights v1
+
+- Date: 2026-11-27. Commit bfb6f3f (`runs/net_v1`, [[script:run_networked]]): drone and
+  ground station as two processes on UDP, H.264 at 2.5 Mbit/s, lockstep, DA2 Small,
+  voxels and filters on, farm world.
+- Loss-free link: small #0 explored, rows 6/6, length +16.4 %, width +8.7 %, 213 m, 3
+  contacts (0.3 s, fence / trellis wires), 3-D map P / R / F 0.80 / 0.58 / 0.67 at 0.2 m,
+  pose error median 1.25 m (max 18 m: one odometry jump); small #2 explored, 6/6, +15.6 % /
+  +2.6 %, 406 m, 13 contacts (1.8 s: wires, one crown, one trunk), 0.72 / 0.67 / 0.69, pose
+  error median 3.9 m. Command latency 203-219 ms median (ground processing per frame).
+- Real time at half speed (`--mode realtime --time-scale 0.5`), small #1: explored but 7/5
+  rows, +44.5 % / +53.8 %, pose error median 3.2 m; the ground station processed about every
+  other frame (latency 344 ms, 2 frames), 36 hover steps.
+- Emulated Wi-Fi (small #1, medium #0): both stopped after 2 frames
+  ([[lockstep-deadlock-after-a-lost-key-frame]]).
+- Conclusion: the link works; odometry drift in the farm world is much larger than in the
+  other worlds (lengths +16 % against +2-8 %), and the drone explores the headlands with
+  their fences, sheds and hedges, so it flies further. In-process runs separate the link's
+  share (compression) from the world's.
 

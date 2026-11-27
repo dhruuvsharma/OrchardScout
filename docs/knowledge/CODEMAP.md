@@ -73,7 +73,7 @@ graph LR
 | `orchard.py` | Procedural orchard: a randomised layout (the ground truth) and the MuJoCo geometry for it. | OrchardConfig, OrchardLayout, generate_layout(), sample_start_pose(), world_elements() | farm, terrain, textures, trees | script:check_env, script:eval_3d, script:eval_depth, script:eval_filters, script:eval_mapping, script:eval_trunks, script:eval_vo, script:render_orchard, script:run_explore, script:run_networked, script:sim_drone, sim | test_farm, test_link, test_orchard, test_realism, test_scale, test_sim, test_size_estimation, test_trunk_fusion, test_vo |
 | `perception.py` | Per-frame perception front end: RGB -> metric depth, masks and ground plane. | Frame, Perception | masks, scale | agent, script:eval_trunks, script:eval_vo | test_trunk_fusion, test_vo |
 | `scale.py` | Metric scale for monocular depth from the ground plane and the known flight height. | GroundPlaneConfig, PlaneFit, GroundPlaneScale | geometry | perception, script:eval_depth | test_scale |
-| `scene.py` | Scene objects of the farm world as solids with semantic classes, plus render meshes. | Solids, MeshBuilder, MeshPart, sample_surface() |  | eval3d, export3d, farm, filters, script:eval_filters, sim | test_farm, test_filters, test_voxels |
+| `scene.py` | Scene objects of the farm world as solids with semantic classes, plus render meshes. | Solids, MeshBuilder, MeshPart, sample_surface() |  | eval3d, export3d, farm, filters, script:eval_filters, script:run_explore, sim | test_farm, test_filters, test_voxels |
 | `sim.py` | MuJoCo simulator: a small multirotor with one forward-looking RGB camera in an orchard. | CameraConfig, DroneConfig, RenderConfig, RealismConfig, DroneState, StepResult, build_scene_xml(), OrchardSim, farm(), realistic() | geometry, orchard, scene | script:check_env, script:eval_3d, script:eval_depth, script:eval_filters, script:eval_mapping, script:eval_trunks, script:eval_vo, script:render_orchard, script:run_explore, script:sim_drone | test_farm, test_link, test_realism, test_scale, test_sim, test_trunk_fusion, test_vo |
 | `sim_drone.py` | The simulated drone as a network peer: it streams its camera and telemetry over UDP and flies the velocity commands that come back, like a real drone with a Wi-Fi link. | SimDroneConfig, SimDroneServer | codec, transport | script:sim_drone | test_link |
 | `size_estimation.py` | Estimate the orchard's layout and extent from mapped trunk positions. | OrchardEstimate, grid_orientation(), line_orientation(), find_lines(), decide_row_axis(), estimate_orchard() |  | agent, mapping | test_size_estimation |
@@ -88,7 +88,7 @@ graph LR
 | `video_file.py` | A recorded video as a frame source (e.g. the phone video test): frames only, no commands. | VideoFileLink | ground | script:ground_station | test_link |
 | `viz.py` | Visualisation helpers: depth colouring and layout plots. | colorize_depth(), plot_trajectories(), plot_map(), plot_size_convergence(), render_map_panel(), compose_frame(), plot_coverage(), plot_layout() |  | script:eval_depth, script:eval_mapping, script:eval_vo, script:ground_station, script:render_orchard, script:run_explore |  |
 | `vo.py` | Visual odometry from one RGB camera plus monocular metric depth (RGB-D style). | VOConfig, VOStep, rotation_between(), scaled_rotation(), orthonormalize(), map_frame_from_up(), VisualOdometry | geometry | agent, script:eval_vo | test_vo |
-| `voxels.py` | 3-D voxel map of the orchard, built from the drone's video: occupancy, colour and class. | VoxelConfig, VoxelCloud, VoxelMap, with_trunk_columns() |  | agent, export3d, script:make_map_page, script:sweep_voxels | test_voxels |
+| `voxels.py` | 3-D voxel map of the orchard, built from the drone's video: occupancy, colour and class. | VoxelConfig, VoxelCloud, VoxelMap, with_trunk_columns() |  | agent, export3d, script:ground_station, script:make_map_page, script:sweep_voxels | test_voxels |
 
 ## Scripts
 
@@ -103,11 +103,11 @@ graph LR
 | `scripts/eval_mapping.py` | Mapping and size estimation on a scripted flight (before autonomous exploration). | agent, control, depth, geometry, metrics, orchard, sim, viz |
 | `scripts/eval_trunks.py` | Trunk detection quality on a scripted flight: position and diameter of every detection. | control, depth, geometry, mapping, orchard, perception, sim, thermal, trees, trunk_vision |
 | `scripts/eval_vo.py` | Evaluate visual odometry on a scripted flight through the orchard. | control, depth, geometry, metrics, orchard, perception, sim, viz, vo |
-| `scripts/ground_station.py` | The ground station: receives the drone's video, runs every model, flies the drone. | agent, depth, explore, export3d, filters, ground, tello, thermal, trees, video_file, viz |
+| `scripts/ground_station.py` | The ground station: receives the drone's video, runs every model, flies the drone. | agent, depth, explore, export3d, filters, ground, tello, thermal, trees, video_file, viz, voxels |
 | `scripts/make_map_page.py` | Build a shareable page of a 3-D map: the cube world plus the flight's facts. | export3d, voxels |
 | `scripts/make_video.py` | Assemble the demo video from raw exploration recordings (run_explore.py --video). |  |
 | `scripts/render_orchard.py` | Generate an orchard and save preview images: onboard RGB, ground-truth depth, chase view, orthographic top-down view and a plot of the layout. | orchard, sim, viz |
-| `scripts/run_explore.py` | Autonomous exploration of a randomly generated orchard of unknown size. | agent, depth, explore, geometry, metrics, orchard, sim, thermal, trees, viz |
+| `scripts/run_explore.py` | Autonomous exploration of a randomly generated orchard of unknown size. | agent, depth, explore, geometry, metrics, orchard, scene, sim, thermal, trees, viz |
 | `scripts/run_networked.py` | One autonomous flight with the drone and the ground station as two processes on a UDP link, then the scores (orchard size, contacts, link latency, 3-D map). | eval3d, metrics, orchard |
 | `scripts/sim_drone.py` | The simulated drone as a separate process: streams video and telemetry over UDP to a ground station and flies the commands it gets back (see :mod:`orchardscout.link`). | eval3d, orchard, sim, sim_drone, transport |
 | `scripts/summarize.py` | Collect exploration results (explore_*.json) into a markdown table and a CSV. |  |

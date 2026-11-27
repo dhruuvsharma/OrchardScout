@@ -42,6 +42,7 @@ from orchardscout.filters import FrameAnalyzer  # noqa: E402
 from orchardscout.thermal import add_thermal_args, guard_from_args  # noqa: E402
 from orchardscout.trees import CLASS_NAMES  # noqa: E402
 from orchardscout.viz import compose_frame, render_map_panel  # noqa: E402
+from orchardscout.voxels import with_trunk_columns  # noqa: E402
 
 
 def open_link(args):
@@ -198,19 +199,23 @@ def main() -> None:
     T = np.asarray(traj) if traj else np.zeros((0, 4, 4))
     np.savez_compressed(f"{pre}_trajectory.npz", seq=np.asarray(seqs), T_M_cam=T,
                         trunks=agent.mapper.trunks.confirmed(), tree_classes=cls,
+                        diameters=agent.mapper.trunks.diameters(),
                         hazards=agent.hazards())
     if len(T):
         panel = render_map_panel(agent.mapper.grid, agent.mapper.trunks.confirmed(), T[:, :2, 3],
                                  T[-1], None, None, e, hazards=agent.hazards(), classes=cls)
         cv2.imwrite(f"{pre}_map.png", cv2.cvtColor(panel, cv2.COLOR_RGB2BGR))
     if agent.voxmap is not None:
-        cloud = agent.voxmap.occupied()
+        raw = agent.voxmap.occupied()
+        # exported world: mapped trunks drawn as solid columns (measured diameter, else 15 cm)
+        cloud = with_trunk_columns(raw, agent.mapper.trunks.confirmed(),
+                                   agent.mapper.trunks.diameters())
         result["voxels"] = {"occupied": len(cloud), "blocks": agent.voxmap.n,
                             "memory_mb": round(agent.voxmap.memory_mb, 1),
                             "voxel_m": cloud.voxel}
-        np.savez_compressed(f"{pre}_voxels.npz", centres=cloud.centres, rgb=cloud.rgb,
-                            cls=cloud.cls, hits=cloud.hits, logodds=cloud.logodds,
-                            voxel=cloud.voxel)
+        for name, c in (("voxels_raw", raw), ("voxels", cloud)):
+            np.savez_compressed(f"{pre}_{name}.npz", centres=c.centres, rgb=c.rgb, cls=c.cls,
+                                hits=c.hits, logodds=c.logodds, voxel=c.voxel)
         save_viewer(f"{pre}_3d.html", cloud, trajectory=T[:, :3, 3] if len(T) else None,
                     title="OrchardScout 3-D map")
         if len(cloud):
