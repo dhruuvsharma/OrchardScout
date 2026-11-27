@@ -13,6 +13,9 @@ Two worlds share the same trunk positions for a given seed:
 
 * ``classic``: flat ground, one tree size per orchard, nothing but trees (the world of the
   README results).
+* ``farm``: the most detailed world (:mod:`orchardscout.farm`): procedural trees with
+  branches and leaf clusters, crown forms and seasons, gentle terrain with berms and ruts,
+  bushes, rocks, walls, fences, hedges, a shed, bins, a tractor, trellis wires.
 * ``realistic``: drawn from a second random stream on top of the classic layout. Uneven
   ground (:mod:`orchardscout.terrain`); trees of three size classes (small / medium /
   large, defined by trunk diameter, see ``TREE_CLASSES``), mixed as in a real orchard (a
@@ -57,7 +60,10 @@ assert all(2 * TREE_CLASSES[n]["trunk_radius"][0] > b
            for n, b in zip(CLASS_NAMES[1:], CLASS_DIAMETER_BOUNDS, strict=True))
 __all__ = ["CLASS_DIAMETER_BOUNDS", "CLASS_NAMES", "TREE_CLASSES", "classify_diameter",
            "OrchardConfig", "OrchardLayout", "generate_layout", "sample_start_pose",
-           "world_elements", "SIZE_PRESETS", "CLEAR_SKY"]
+           "world_elements", "SIZE_PRESETS", "CLEAR_SKY", "WORLDS"]
+
+
+WORLDS = ("classic", "realistic", "farm")
 
 
 @dataclass
@@ -91,8 +97,8 @@ class OrchardConfig:
     def preset(cls, size: str = "any", world: str = "classic", **overrides) -> OrchardConfig:
         if size not in SIZE_PRESETS:
             raise ValueError(f"unknown size {size!r}; choose from {sorted(SIZE_PRESETS)}")
-        if world not in ("classic", "realistic"):
-            raise ValueError(f"unknown world {world!r}; choose classic or realistic")
+        if world not in WORLDS:
+            raise ValueError(f"unknown world {world!r}; choose from {WORLDS}")
         return cls(**{**SIZE_PRESETS[size], "world": world, **overrides})
 
 
@@ -123,6 +129,7 @@ class OrchardLayout:
     branch_leaves: np.ndarray = field(default_factory=lambda: np.zeros((0, 6)))
     # (L, 6): branch index, x, y, z, r, rz (ellipsoid leaf clusters along a branch)
     terrain: dict = field(default_factory=dict)  # Terrain.to_dict(); empty = flat
+    farm: dict = field(default_factory=dict)  # farm world: per-tree parameters (farm.py)
 
     def __post_init__(self) -> None:
         n = len(self.trunks)
@@ -132,10 +139,23 @@ class OrchardLayout:
             self.tree_class = (classify_diameter(2.0 * self.trunks[:, 2]).astype(np.int64)
                                if n else np.zeros(0, np.int64))
         self._terrain = Terrain.from_dict(self.terrain)
+        self._scene = None
 
     @property
     def ground(self) -> Terrain:
         return self._terrain
+
+    @property
+    def scene(self):
+        """Farm world only: solids and render meshes (:class:`orchardscout.farm.FarmScene`),
+        built on first use."""
+        if self.world != "farm":
+            return None
+        if self._scene is None:
+            from .farm import build_scene
+
+            self._scene = build_scene(self)
+        return self._scene
 
     @property
     def world(self) -> str:
@@ -153,11 +173,17 @@ class OrchardLayout:
     def min_canopy_z(self) -> float:
         """Lowest point of any canopy ellipsoid above its tree's ground (the ceiling for
         under-canopy flight)."""
+        if self.world == "farm":
+            return float(np.min(self.farm["canopy_base"])) - 0.05
         return float((self.canopies[:, 3] - self.canopies[:, 6]).min())
 
     def clearance(self, x: float, y: float) -> float:
         """Horizontal distance from (x, y) to the nearest obstacle at flight height: trunk
-        surfaces, bushes taller than 0.7 m and low branches with their leaves."""
+        surfaces, bushes taller than 0.7 m and low branches with their leaves. In the farm
+        world: the distance to any solid from the point 1 m above the ground."""
+        if self.world == "farm":
+            p = np.array([x, y, float(self.ground.height(x, y)) + 1.0])
+            return self.scene.solids.clearance(p)
         out = float((np.hypot(self.trunks[:, 0] - x, self.trunks[:, 1] - y)
                      - self.trunks[:, 2]).min())
         b = self.bushes
@@ -199,9 +225,13 @@ class OrchardLayout:
             "world": self.world,
             "tree_classes": {name: int(np.sum(self.tree_class == i))
                              for i, name in enumerate(CLASS_NAMES)},
-            "n_bushes": int(len(np.unique(self.bushes[:, 0]))) if len(self.bushes) else 0,
+            "n_bushes": (sum(o["kind"] == "bush" for o in self.scene.objects)
+                         if self.world == "farm" else
+                         int(len(np.unique(self.bushes[:, 0]))) if len(self.bushes) else 0),
             "n_branches": int(len(self.branches)),
             "terrain_range_m": round(self._terrain_range(), 3),
+            **({"season": self.farm["season"],
+                "forms": sorted(set(self.farm["form"]))} if self.world == "farm" else {}),
         }
 
     def _terrain_range(self) -> float:
@@ -298,6 +328,10 @@ def generate_layout(
     )
     if cfg.world == "realistic":
         _make_realistic(layout, cfg, np.random.default_rng([seed, 7177]))
+    elif cfg.world == "farm":
+        from .farm import make_farm
+
+        make_farm(layout)
     return layout
 
 
@@ -503,6 +537,8 @@ def world_elements(
     samples after compiling (see :meth:`Terrain.hfield`). ``sky``: zenith and horizon
     colours of the sky gradient.
     """
+    if layout.world == "farm":
+        return _farm_elements(layout, sky)
     assets = textures.make_textures(layout.seed)
     terrain = layout.ground
     rng = np.random.default_rng(layout.seed + 7919)
@@ -611,3 +647,57 @@ def world_elements(
 """ + "\n".join(extra_assets) + """
   </asset>"""
     return asset_xml, "\n".join(lines), assets
+
+
+def _farm_elements(layout: OrchardLayout, sky: tuple) -> tuple[str, str, dict[str, bytes]]:
+    """Assets, ground and height field of the farm world. The meshes of trees, clutter and
+    structures (``layout.scene.parts``) are added by the simulator through ``MjSpec``."""
+    assets = {**textures.make_textures(layout.seed), **textures.make_farm_textures(layout.seed)}
+    terrain = layout.ground
+    xmin, ymin, xmax, ymax = layout.bbox()
+    cx, cy = 0.5 * (xmin + xmax), 0.5 * (ymin + ymax)
+    gx = 0.5 * (xmax - xmin) + layout.field_margin
+    gy = 0.5 * (ymax - ymin) + layout.field_margin
+    n = np.array([-terrain.slope[0], -terrain.slope[1], 1.0])
+    n /= np.linalg.norm(n)
+    ax = np.cross([0.0, 0.0, 1.0], n)
+    ang = float(np.arcsin(min(np.linalg.norm(ax), 1.0)))
+    ax = ax / np.linalg.norm(ax) if np.linalg.norm(ax) > 1e-12 else np.array([1.0, 0, 0])
+    q = np.concatenate([[np.cos(ang / 2)], np.sin(ang / 2) * ax])
+    z0 = float(terrain.plane(cx, cy))
+    hz, zmin, zmax = terrain.hfield()
+    hcx, hcy, hx, hy = terrain.hfield_box()
+    world = "\n".join([
+        f'    <geom name="ground" type="plane" size="{_f(gx)} {_f(gy)} 10" '
+        f'pos="{_f(cx)} {_f(cy)} {_f(z0)}" quat="{" ".join(_f(v) for v in q)}" '
+        f'material="grass"/>',
+        f'    <geom name="terrain" type="hfield" hfield="terrain" '
+        f'pos="{_f(hcx)} {_f(hcy)} {_f(zmin)}" material="grass"/>'])
+    s1, s2 = (" ".join(f"{v:.2f}" for v in c) for c in sky)
+    tex = {"bark": "bark", "leaves": "leaves", "leaves_autumn": "leaves_autumn",
+           "hedge": "hedge", "stone": "stone", "wood": "wood", "metal": "metal",
+           "gravel": "gravel", "soil_mesh": "soil"}
+    rep = {"bark": 2.0, "leaves": 1.5, "leaves_autumn": 1.5, "hedge": 1.0, "stone": 0.7,
+           "wood": 1.0, "metal": 0.5, "gravel": 0.5, "soil_mesh": 2.0}
+    spec = {"leaves": (0.08, 0.2), "leaves_autumn": (0.08, 0.2), "metal": (0.25, 0.4)}
+    mats = []
+    for name, t in tex.items():
+        sp, sh = spec.get(name, (0.02, 0.05))
+        mats.append(f'    <material name="{name}" texture="f_{t}" texrepeat="{rep[name]} '
+                    f'{rep[name]}" specular="{sp}" shininess="{sh}"/>')
+    tex_xml = "\n".join(f'    <texture name="f_{t}" type="2d" file="{f}.png"/>'
+                        for t, f in sorted({(t, t) for t in tex.values()}))
+    asset_xml = f"""
+  <asset>
+    <texture name="sky" type="skybox" builtin="gradient" rgb1="{s1}"
+             rgb2="{s2}" width="512" height="3072"/>
+    <texture name="grass" type="2d" file="grass2.png"/>
+{tex_xml}
+    <material name="grass" texture="grass" texrepeat="0.35 0.35" texuniform="true"
+              specular="0" shininess="0"/>
+    <material name="flat" specular="0.05" shininess="0.1"/>
+""" + "\n".join(mats) + f"""
+    <hfield name="terrain" nrow="{hz.shape[0]}" ncol="{hz.shape[1]}"
+            size="{_f(hx)} {_f(hy)} {_f(max(zmax - zmin, 1e-3))} 0.1"/>
+  </asset>"""
+    return asset_xml, world, assets

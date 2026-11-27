@@ -24,14 +24,19 @@ the effects a real flight has and the agent must cope with:
 Not modelled: rolling shutter, lens distortion (the agent would undistort with its
 calibration), moving leaves, rain, and battery voltage sag.
 
+The farm world (``layout.world == "farm"``, :mod:`orchardscout.farm`) is rendered from
+procedural triangle meshes added through ``MjSpec``; collisions use its solids
+(:class:`orchardscout.scene.Solids`). :meth:`OrchardSim.segmentation` renders the
+semantic class of every pixel (evaluation only).
+
 The agent may only use :meth:`OrchardSim.rgb`. Everything else (ground-truth depth,
-ground-truth pose, the layout) exists for evaluation and visualisation.
+ground-truth pose, segmentation, the layout) exists for evaluation and visualisation.
 """
 
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import cv2
 import mujoco
@@ -39,6 +44,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from . import geometry as geo
+from . import scene as sc
 from .orchard import CLEAR_SKY, OrchardLayout, sample_start_pose, world_elements
 
 GRAVITY = 9.81
@@ -221,6 +227,33 @@ def build_scene_xml(
     return xml, assets
 
 
+def _add_farm_meshes(spec: mujoco.MjSpec, layout: OrchardLayout) -> dict[str, int]:
+    """Add the farm world's render meshes to a spec; returns {geom name: semantic class}."""
+    classes = {}
+    for part in layout.scene.parts:
+        m = spec.add_mesh()
+        m.name = part.name
+        m.uservert = part.verts.astype(np.float32).ravel().tolist()
+        m.userface = part.faces.astype(np.int32).ravel().tolist()
+        m.usertexcoord = part.uv.astype(np.float32).ravel().tolist()
+        m.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
+        g = spec.worldbody.add_geom()
+        g.name = part.name
+        g.type = mujoco.mjtGeom.mjGEOM_MESH
+        g.meshname = part.name
+        g.material = part.material
+        g.rgba = list(part.rgba)
+        g.contype = 0
+        g.conaffinity = 0
+        classes[part.name] = part.cls
+    return classes
+
+
+_NAME_CLASSES = (("trunk", sc.TRUNK), ("crown", sc.FOLIAGE), ("leaves", sc.FOLIAGE),
+                 ("bush", sc.UNDERGROWTH), ("tuft", sc.UNDERGROWTH), ("branch", sc.BRANCH),
+                 ("strip", sc.GROUND), ("ground", sc.GROUND), ("terrain", sc.GROUND))
+
+
 class _Ellipsoids:
     """Exact sphere-vs-ellipsoid overlap test (inflated ellipsoid) for many ellipsoids."""
 
@@ -265,12 +298,23 @@ class OrchardSim:
         if render is None and self.realism.enabled and self.realism.random_lighting:
             render = RenderConfig.random(self._fx_rng, self.realism.overcast_prob)
         self.render_cfg = render or RenderConfig()
+        self.farm = layout.world == "farm"
+        if self.farm and render is None:  # hills on the horizon: see them through haze
+            rc_ = self.render_cfg
+            self.render_cfg = replace(rc_, fog_start=1.4 * rc_.fog_start,
+                                      fog_end=max(1.6 * rc_.fog_end, 300.0))
         if self.drone_cfg.altitude + self.drone_cfg.radius >= layout.min_canopy_z():
             raise ValueError("flight altitude must be below the canopy")
         self.terrain = layout.ground
 
         xml, assets = build_scene_xml(layout, self.cam_cfg, self.drone_cfg, self.render_cfg)
-        self.model = mujoco.MjModel.from_xml_string(xml, assets)
+        part_classes: dict[str, int] = {}
+        if self.farm:
+            spec = mujoco.MjSpec.from_string(xml, assets=assets)
+            part_classes = _add_farm_meshes(spec, layout)
+            self.model = spec.compile()
+        else:
+            self.model = mujoco.MjModel.from_xml_string(xml, assets)
         if not self.terrain.is_flat:
             hz, zmin, zmax = self.terrain.hfield()
             hid = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_HFIELD, "terrain")
@@ -280,6 +324,22 @@ class OrchardSim:
         self.K = geo.intrinsics(self.cam_cfg.width, self.cam_cfg.height, self.cam_cfg.fovy_deg)
         self._cam_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_CAMERA, "onboard")
         self._renderers: dict[tuple[int, int], mujoco.Renderer] = {}
+        # semantic class of every geom (-1: the drone itself)
+        self.geom_class = np.full(self.model.ngeom, -1, np.int64)
+        for gi in range(self.model.ngeom):
+            name = mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_GEOM, gi) or ""
+            if name in part_classes:
+                self.geom_class[gi] = part_classes[name]
+            elif not name.startswith("drone"):
+                for prefix, c in _NAME_CLASSES:
+                    if name.startswith(prefix):
+                        self.geom_class[gi] = c
+                        break
+        if self.farm:
+            self._solids = layout.scene.solids
+            self._init_effects()
+            self.reset()
+            return
 
         lay = layout
         self._trunk_tree = cKDTree(lay.trunks[:, :2])
@@ -441,6 +501,9 @@ class OrchardSim:
         r = self.drone_cfg.radius
         if p[2] - r < self.ground_height(p[0], p[1]):
             return "ground"
+        if self.farm:
+            hit = self._solids.hit(p, r)
+            return None if hit is None else f"{sc.SEM_CLASSES[hit[0]]}{hit[1]}"
         for k in self._trunk_tree.query_ball_point(p[:2], r + self._max_trunk_r):
             x, y, tr, _ = self.layout.trunks[k]
             if np.hypot(p[0] - x, p[1] - y) < r + tr and p[2] - r < self._trunk_top[k]:
@@ -525,6 +588,35 @@ class OrchardSim:
         dn = dn + sigma * rng.standard_normal(dn.shape, dtype=np.float32)
         return np.clip(dn + 0.5, 0, 255).astype(np.uint8)
 
+    def segmentation(self, size: tuple[int, int] | None = None) -> np.ndarray:
+        """Semantic class (:data:`orchardscout.scene.SEM_CLASSES`) of every onboard-camera
+        pixel; sky where no geometry is hit. Evaluation only."""
+        h, w = size or (self.cam_cfg.height, self.cam_cfg.width)
+        key = (-h, -w)  # own renderer without multisampling, which would blend the ids
+        if key not in self._renderers:
+            ms = self.model.vis.quality.offsamples
+            self.model.vis.quality.offsamples = 0
+            try:
+                self._renderers[key] = mujoco.Renderer(self.model, h, w,
+                                                       max_geom=self.render_cfg.max_geom)
+            finally:
+                self.model.vis.quality.offsamples = ms
+        r = self._renderers[key]
+        opt = mujoco.MjvOption()
+        opt.geomgroup[3] = 0
+        r.update_scene(self.data, camera="onboard", scene_option=opt)
+        r.enable_segmentation_rendering()
+        try:
+            seg = r.render()
+        finally:
+            r.disable_segmentation_rendering()
+        ids, types = seg[..., 0], seg[..., 1]
+        out = np.full((h, w), sc.SKY, np.int64)
+        ok = (types == int(mujoco.mjtObj.mjOBJ_GEOM)) & (ids >= 0)
+        out[ok] = self.geom_class[ids[ok]]
+        out[out < 0] = sc.SKY
+        return out
+
     def depth_gt(self) -> np.ndarray:
         """Ground-truth planar depth (m) of the onboard camera. Evaluation only."""
         return self.render("onboard", depth=True)
@@ -540,6 +632,14 @@ class OrchardSim:
         self._renderers.clear()
 
 
+def farm(seed: int, size: str = "any") -> tuple[OrchardLayout, OrchardSim]:
+    """Convenience: a farm-world orchard and a simulator with all real-world effects."""
+    from .orchard import generate_layout
+
+    lay = generate_layout(seed, size, world="farm")
+    return lay, OrchardSim(lay, seed=seed, realism=RealismConfig.on())
+
+
 def realistic(seed: int, size: str = "any") -> tuple[OrchardLayout, OrchardSim]:
     """Convenience: a realistic orchard and a simulator with all real-world effects."""
     from .orchard import generate_layout
@@ -549,4 +649,4 @@ def realistic(seed: int, size: str = "any") -> tuple[OrchardLayout, OrchardSim]:
 
 
 __all__ = ["CameraConfig", "DroneConfig", "RenderConfig", "RealismConfig", "DroneState",
-           "StepResult", "build_scene_xml", "OrchardSim", "realistic"]
+           "StepResult", "build_scene_xml", "OrchardSim", "realistic", "farm"]
