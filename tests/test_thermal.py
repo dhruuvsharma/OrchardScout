@@ -39,18 +39,18 @@ def test_no_delay_when_cool():
 def test_duty_falls_between_soft_and_hard_thresholds():
     g = make(FakeGpu(50.0))
     assert g.duty(60.0) == 1.0
-    assert g.duty(64.0) == 1.0
-    assert 0.2 < g.duty(66.0) < 1.0
-    assert g.duty(66.0) > g.duty(67.0)
-    assert g.duty(68.0) == 0.0
+    assert g.duty(62.0) == 1.0
+    assert 0.2 < g.duty(64.0) < 1.0
+    assert g.duty(64.0) > g.duty(65.0)
+    assert g.duty(66.0) == 0.0
 
 
 def test_throttle_sleeps_in_proportion_to_work():
-    gpu = FakeGpu(66.0)
+    gpu = FakeGpu(64.0)
     g = make(gpu)
     g.step()
     gpu.work(0.1, 0.0)
-    f = g.duty(66.0)
+    f = g.duty(64.0)
     assert g.step() == pytest.approx(0.1 * (1.0 / f - 1.0))
 
 
@@ -62,9 +62,9 @@ def test_pause_until_cool_and_never_above_limit():
         gpu.work(0.1, 10.0)
         peak = max(peak, gpu.temp)
         g.step()
-    assert peak < 70.0
+    assert peak < 68.0
     assert g.stats.pauses > 0 or g.stats.throttled_s > 0
-    assert g.stats.max_c < 70.0
+    assert g.stats.max_c < 68.0
 
 
 def test_disabled_guard_never_waits():

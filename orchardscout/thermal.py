@@ -3,13 +3,14 @@
 Every GPU job in this project (depth network, MuJoCo rendering) runs in a loop of short
 steps, so the guard is called once per step and decides how long to wait before the next:
 
-* below ``limit - soft_margin`` (default 64 C for a 70 C limit): no delay;
-* between that and ``limit - hard_margin`` (68 C): a duty-cycle throttle. After each step
+* below ``limit - soft_margin`` (default 62 C for a 70 C limit): no delay;
+* between that and ``limit - hard_margin`` (66 C): a duty-cycle throttle. After each step
   the guard sleeps ``work * (1 / f - 1)``, where ``work`` is the time the step took and the
   duty fraction ``f`` falls linearly from 1 to ``min_duty`` (0.2) as the temperature rises;
 * at or above ``limit - hard_margin``: pause until the GPU has cooled to ``resume_c``
-  (60 C). The hard threshold sits 2 C below the limit because the sensor and the heatsink
-  lag: the die keeps warming for a moment after the load stops.
+  (60 C). The hard threshold sits 4 C below the limit: with four runs sharing the GPU, the
+  temperature rose from below 68 C to 69 C between two reads 0.5 s apart (one step of
+  work cannot be interrupted), so a 2 C margin was too thin.
 
 Temperatures come from NVML (``nvml.dll`` / ``libnvidia-ml.so``, loaded with ctypes, so no
 extra package is needed), or from ``nvidia-smi`` if NVML cannot be loaded. If neither works
@@ -94,12 +95,12 @@ def default_reader(index: int = 0) -> Callable[[], float]:
 @dataclass
 class ThermalConfig:
     limit_c: float = 70.0  # never exceed
-    soft_margin: float = 6.0  # start throttling at limit - soft_margin
-    hard_margin: float = 2.0  # pause at limit - hard_margin
+    soft_margin: float = 8.0  # start throttling at limit - soft_margin
+    hard_margin: float = 4.0  # pause at limit - hard_margin
     resume_c: float = 60.0  # resume after a pause once at or below this
     min_duty: float = 0.2  # duty fraction just below the hard threshold
     max_sleep_s: float = 2.0  # cap on one throttle delay
-    poll_s: float = 0.5  # minimum time between temperature reads
+    poll_s: float = 0.25  # minimum time between temperature reads
     pause_poll_s: float = 1.0  # read interval while paused
     log_every_s: float = 10.0  # temperature trace sampling for the run log
 
