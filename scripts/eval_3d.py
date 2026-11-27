@@ -54,8 +54,13 @@ def clear_route(layout, route: np.ndarray, need: float = 0.45) -> np.ndarray:
             if c > best_c:
                 best, best_c = o, c
         shift[i] = best
+    # spread each sidestep to its neighbours (keeping the largest), then smooth: the full
+    # shift then holds while passing the obstacle
+    pad = np.pad(shift, 8, mode="edge")
+    win = np.lib.stride_tricks.sliding_window_view(pad, 17)
+    spread = win[np.arange(len(shift)), np.abs(win).argmax(axis=1)]
     k = np.ones(9) / 9.0
-    shift = np.convolve(np.pad(shift, 4, mode="edge"), k, mode="valid")
+    shift = np.convolve(np.pad(spread, 4, mode="edge"), k, mode="valid")
     return out + shift[:, None] * nrm
 
 
