@@ -283,6 +283,82 @@ Held-out round 3:
 ![RGB, ground-truth depth, rescaled prediction and relative error](docs/images/depth_eval.jpg)
 *RGB | ground-truth depth | prediction after rescaling | relative error (blue 0 %, red >= 50 %).*
 
+## Realistic world (development)
+
+Everything above is the classic world: flat ground, one tree size per orchard, nothing but
+trees. The branch `realism` adds a second world with what a real orchard flight has, and
+the agent got new filters to cope with it. These are development results (orchards used
+while building it), not a held-out round, and the classic world and the numbers above are
+unchanged.
+
+**What the realistic world adds** (`--world realistic`; same rows and trunk positions as the
+classic orchard of the same seed):
+
+* uneven ground: a hillside of 0-3 deg, rolling relief of 0.2-1.0 m and bumps of a few
+  centimetres; the drone holds 1 m over it with a lagging, noisy rangefinder altitude hold;
+* trees of three sizes, defined by trunk diameter (small < 14 cm <= medium < 24 cm <=
+  large), mixed as in a real orchard: a main planting, sometimes a second block of another
+  age, young replants and old survivors;
+* bushes in the tree lines, alleys and headlands, grass tufts, and low branches with leaf
+  clusters hanging down to 0.85-1.3 m, inside the flight height;
+* wind of 0-3 m/s with gusts (a residual drift the flight controller does not remove, and a
+  lean into the wind), a yaw disturbance, one control period of latency, 2 % dropped frames;
+* camera effects: auto-exposure with lag, motion blur from yaw rate, sensor noise,
+  vignetting; random sun direction, or an overcast grey sky.
+
+**What the agent adds:**
+
+* **Tree size.** The trunk silhouette is found in the image (depth finds the trunk, the
+  strongest intensity edges give its sides) and the subtended angle plus the depth range
+  gives the diameter: median error 5 % with network depth, 2 % with perfect depth
+  (`scripts/eval_trunks.py`). Each tree's class is the median of its measurements.
+* **Bushes are not trees.** A bush passes the trunk test (a compact column of points), and
+  in the first realistic runs bushes added rows and stretched them. Clusters that are green
+  in the image (bark is grey-brown) or wider than 0.5 m are now treated as obstacles.
+* **Hazard grid** for bushes, branches and leaves: points 0.55-1.45 m above a ground
+  surface fitted in every frame (the altitude hold follows the terrain), within 4 m, with
+  evidence over several frames. A ray clears only the cells where it passes at that height,
+  so rays to the ground under a branch do not erase it. The explorer plans around hazards
+  and stops in front of them.
+* **Overcast skies.** The colour rule for the sky missed a grey sky completely; bright,
+  grey, untextured regions that reach the top of the image or lie above the horizon are now
+  sky too (missed sky 0.5 %).
+* **GPU temperature.** Every run throttles above 62 C and pauses at 66 C until 60 C, and
+  `tools/gpu_watchdog.py` suspends all runs together at 65 C, so the GPU stays below 70 C
+  (peak 67 C with four runs). Depth runs in fp16 on this GPU: the same trunk results as fp32
+  at half the time and heat.
+
+**Results** (code 5ef9ca4, `runs/realism_v2`; camera only unless stated):
+
+| orchard (true size) | sky, wind | rows est / true | length err | width err | flown (m) | contacts | size class right (classified) | obstacles seen within 4 m marked |
+|---|---|---|---|---|---|---|---|---|
+| small #0: 6 rows, 23 x 16 m | sun, 2.3 m/s | 6 / 6 | +7.6 % | -2.2 % | 131 | 0 | 90 % (89 / 125) | 18 % |
+| small #0: 6 rows, 23 x 16 m | overcast, 2.3 m/s | 6 / 6 | +2.0 % | -3.2 % | 138 | 2 (trunk, branch; 0.1 s each) | 93 % (115 / 149) | 14 % |
+| small #1: 5 rows, 32 x 14 m | sun, 0.6 m/s | 5 / 5 | +8.6 % | -0.5 % | 161 | 0 | 98 % (79 / 104) | 59 % |
+| small #2: 6 rows, 24 x 27 m | sun, 1.9 m/s | 6 / 6 | +1.6 % | -3.1 % | 211 | 0 | 84 % (96 / 133) | 41 % |
+| medium #0: 12 rows, 47 x 34 m | sun, 2.3 m/s | 12 / 12 | +2.7 % | -1.1 % | 414 | 13 (11 branch, 2 trunk) | 77 % (355 / 491) | 26 % |
+| small #0-#2, perfect depth + pose | | 6/6, 5/5, 6/6 | -0.4 to +0.1 % | -2.0 to +2.2 % | 126-177 | 1 (bush, 0.1 s) | 98-100 % | 100 % |
+
+Rows were counted exactly in all five camera-only runs. *Contacts*: contact events
+(consecutive steps against one object). *Classified*: mapped trees with at least two
+diameter measurements; the mapped tree count includes duplicates from odometry drift, as in
+the classic world.
+
+**Weak points, as measured:**
+
+* Hazards from monocular depth. With perfect depth every bush and branch seen within 4 m is
+  marked; with the network only 14-59 %. Approaching 21 low branches head-on, the network
+  marked 12 (perfect depth: 21, all at 4 m). Small leaf clusters and thin branches get the
+  depth of the canopy behind them. Most contacts are with low branches (13 events in the
+  medium orchard). A path cost near trunks (keep to the alley centre, `--near-tree-cost`)
+  is being tested; a forward rangefinder or a learned obstacle segmentation are the next
+  candidates.
+* Trees classified: only 60-75 % of mapped trees get the two close diameter measurements a
+  class needs.
+* Trunk fusion: an information-form fusion (bearing-precise, range-uncertain detections,
+  triangulated across views) is better in unit tests but was no better in flight on three
+  classic orchards, so the range-weighted mean stays the default (`--fusion info` keeps it).
+
 ## How it works
 
 ```
@@ -368,8 +444,11 @@ RGB ─► Depth Anything V2 (metric) ─► ground-plane rescale ─► metric 
 ## Simulator
 
 [MuJoCo](https://mujoco.org). The original plan was Isaac Lab on Isaac Sim, but Isaac Sim
-needs an RTX GPU and the development machine has a GTX 1650 (4 GB). The agent only receives
-RGB frames, so perception, mapping and exploration do not depend on the simulator.
+needs an RTX GPU and the development machine had a GTX 1650 (4 GB); the current one (RTX
+2060 SUPER, 8 GB, 16 GB RAM) is still below Isaac Sim 5's minimum (RTX 3070, 32 GB RAM). The
+agent only receives RGB frames, so perception, mapping and exploration do not depend on the
+simulator. The realistic world (above) adds terrain (`terrain.py`), tree classes, bushes and
+branches (`orchard.py`) and flight and camera effects (`sim.py`, `RealismConfig`).
 
 * **Orchard** (`orchard.py`, `textures.py`): rows along one axis, trunks as cylinders,
   crowns as three overlapping ellipsoids, a bare-soil strip under each row, open grass
@@ -401,7 +480,10 @@ python scripts/run_explore.py --size medium --seed 0 --depth gt --pose gt   # pe
 python scripts/summarize.py runs/explore --out runs/explore/summary    # results table
 python scripts/eval_depth.py --size medium --seed 1                    # depth vs ground truth
 python scripts/eval_vo.py --size medium --seed 2 --alleys 3            # odometry, scripted flight
-pytest                                                                 # 35 tests
+python scripts/run_explore.py --world realistic --size small --seed 0  # realistic world
+python scripts/eval_trunks.py --world realistic --size small --seed 1  # trunk position, size
+python tools/gpu_watchdog.py --match run_explore --pause-at 65         # during batches
+pytest                                                                 # 68 tests
 ```
 
 On a GTX 1650 the camera-only agent runs at ~2-3 steps per second with three runs sharing
@@ -416,7 +498,11 @@ orchardscout/
   orchard.py, textures.py   procedural orchard (ground truth) + MuJoCo geometry and textures
   sim.py                    MuJoCo scene, flight model, cameras, collisions
   depth.py, scale.py        monocular metric depth; scale from the ground plane
+  terrain.py, trees.py      uneven ground; tree size classes (by trunk diameter)
   masks.py, perception.py   sky / depth-ramp masks; per-frame front end
+  trunk_vision.py           trunk diameter (and bush colour check) from the image
+  hazards.py                bushes, branches and other non-trunk obstacles at flight height
+  thermal.py                GPU temperature guard
   vo.py                     visual odometry
   mapping.py                occupancy grid, trunk landmarks, drift correction, spacing
   size_estimation.py        rows, spacing and extent from trunk positions
@@ -424,7 +510,8 @@ orchardscout/
   agent.py                  everything that runs on the drone, in one step() call
   geometry.py, metrics.py, viz.py
 scripts/   run_explore, summarize, make_video, build_writeup, eval_depth, eval_vo, eval_mapping, ...
-tests/     35 tests (layout, geometry, simulator, scale, VO, mapping, size, explorer)
+tests/     68 tests (layout, geometry, simulator, realism, scale, VO, mapping, trunk fusion,
+           hazards, size, explorer, thermal guard)
 docs/      figures, demo video, one-page write-up
 ```
 
@@ -440,8 +527,11 @@ docs/      figures, demo video, one-page write-up
   adds a row. Close-range depth or a learned depth correction for trunks is the fix to try.
 * Better exploration alone does not fix row counts: `explorer-v2` (above) removes the early
   stop and the livelock but counts rows no better with the camera.
-* Metric scale relies on locally flat ground and a known flight height; the size estimate
-  assumes straight, parallel rows (true of planted orchards, not of irregular groves).
+* Metric scale relies on locally flat ground and a known flight height (the realistic
+  world tests gentle hills); the size estimate assumes straight, parallel rows (true of
+  planted orchards, not of irregular groves).
+* In the realistic world, monocular depth misses many low branches and small bushes (see
+  above); a real drone should carry a forward rangefinder or a depth sensor for obstacles.
 * Exploration is classical (frontiers). Natural next steps: a learned exploration policy
   compared against this baseline, and an adversarial "environment agent" that varies
   lighting, fog, row irregularity and terrain to find where camera-only navigation breaks.
