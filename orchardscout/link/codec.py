@@ -35,13 +35,18 @@ class H264Encoder:
         c.framerate = int(round(fps))
         c.gop_size = gop
         c.max_b_frames = 0
-        c.options = {"preset": "ultrafast", "tune": "zerolatency",
+        c.options = {"preset": "ultrafast", "tune": "zerolatency", "forced-idr": "1",
                      "x264-params": f"keyint={gop}:min-keyint={gop}:scenecut=0"}
         self.ctx = c
         self.n = 0
 
-    def encode(self, rgb: np.ndarray) -> bytes:
+    def encode(self, rgb: np.ndarray, key: bool = False) -> bytes:
+        """One frame -> one access unit; ``key`` forces a key frame (after a loss)."""
         fr = self.av.VideoFrame.from_ndarray(rgb, format="rgb24")
+        if key:
+            from av.video.frame import PictureType
+
+            fr.pict_type = PictureType.I
         fr.pts = self.n
         self.n += 1
         return b"".join(bytes(p) for p in self.ctx.encode(fr))
@@ -84,7 +89,7 @@ class JpegEncoder:
     def __init__(self, width: int, height: int, quality: int = 80, **_) -> None:
         self.quality = quality
 
-    def encode(self, rgb: np.ndarray) -> bytes:
+    def encode(self, rgb: np.ndarray, key: bool = False) -> bytes:
         ok, buf = cv2.imencode(".jpg", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR),
                                [cv2.IMWRITE_JPEG_QUALITY, self.quality])
         return buf.tobytes() if ok else b""

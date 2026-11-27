@@ -81,7 +81,10 @@ class UdpDroneLink(DroneLink):
         self._cv = threading.Condition()
         self._stop = False
         self._bye: dict | None = None
-        self.stats = {"frames": 0, "decode_fail": 0, "skipped": 0, "commands": 0}
+        self.stats = {"frames": 0, "decode_fail": 0, "skipped": 0, "commands": 0,
+                      "keyframe_requests": 0}
+        self._last_seq = -1
+        self._last_key_req = 0.0
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
         t0 = time.monotonic()
@@ -119,9 +122,21 @@ class UdpDroneLink(DroneLink):
                 if done is None:
                     continue
                 seq, t, payload = done
+                gap = self._last_seq >= 0 and seq > self._last_seq + 1
                 rgb = self.decoder.decode(payload)
+                self._last_seq = max(self._last_seq, seq)
+                if gap or rgb is None:
+                    # a frame was lost: the next ones reference it, so ask for a key frame
+                    now = time.monotonic()
+                    if now - self._last_key_req > 0.3:
+                        self.sender.send(pack_json({"type": "keyframe", "frame": seq}),
+                                         self.drone)
+                        self._last_key_req = now
+                        self.stats["keyframe_requests"] += 1
                 if rgb is None:
                     self.stats["decode_fail"] += 1
+                    # answer anyway, so a drone in lockstep does not wait for this frame
+                    self.send_command(seq, (0.0, 0.0), 0.0, mode="hold")
                     continue
                 self.stats["frames"] += 1
                 fr = LinkFrame(seq, t, rgb, received=time.monotonic())

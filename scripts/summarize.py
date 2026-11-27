@@ -70,8 +70,9 @@ COMPACT = [
 def row_of(path: Path) -> dict:
     d = json.loads(path.read_text())
     stem = path.stem.replace("explore_", "")
-    world = "realistic" if stem.startswith("real_") else "classic"
-    name = stem.removeprefix("real_").split("_")
+    world = ("realistic" if stem.startswith("real_") else
+             "farm" if stem.startswith("farm_") else "classic")
+    name = stem.removeprefix("real_").removeprefix("farm_").split("_")
     s = d.get("size") or {}
     icp = d.get("trunks_icp_aligned") or {}
     ms = sum(d.get(k, 0.0) for k in ("ms_depth", "ms_vo", "ms_map"))

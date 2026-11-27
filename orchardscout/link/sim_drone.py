@@ -36,13 +36,15 @@ class SimDroneConfig:
     video_port: int = 5600  # ground station listens here (video + telemetry)
     cmd_port: int = 5602  # the drone listens here (commands, heartbeats)
     codec: str = "h264"
-    bitrate_kbps: int = 2500
+    bitrate_kbps: int = 1200
     gop: int = 10
     mode: str = "lockstep"  # or "realtime"
     time_scale: float = 1.0  # realtime mode: sim seconds per wall second
     cmd_timeout: float = 0.5  # s (drone time) without a command: hover
     link_lost_s: float = 10.0  # s (wall) without a message from the ground: stop
     lock_timeout_s: float = 300.0  # lockstep: longest wait for one command (wall)
+    rto_s: float = 1.0  # lockstep: resend an unanswered frame after this long (wall) ...
+    max_resends: int = 5  # ... at most this often
     max_steps: int = 30000
     netem: NetEmConfig = field(default_factory=NetEmConfig)
     cmd_loss: float = 0.0  # share of commands lost on the way up
@@ -70,6 +72,8 @@ class SimDroneServer:
                           "status": "running"}
         self._sent_wall: dict[int, float] = {}
         self.ack_frame = -1
+        self._force_key = False
+        self._last_packets: list[bytes] = []
 
     # ------------------------------------------------------------------ messages
     def hello(self) -> dict:
@@ -97,6 +101,9 @@ class SimDroneServer:
                 # lockstep sync counts every command that arrived, even one the emulated
                 # link then loses (otherwise both sides would wait for each other)
                 self.ack_frame = max(self.ack_frame, int(msg.get("frame", -1)))
+                if msg.get("mode") == "hold":  # the ground could not use that frame
+                    self.log["holds"] = self.log.get("holds", 0) + 1
+                    continue
                 if self.cfg.cmd_loss > 0 and self.rng.random() < self.cfg.cmd_loss:
                     self.log["commands_lost"] += 1
                     continue
@@ -110,21 +117,26 @@ class SimDroneServer:
                             round(1000 * (time.monotonic() - self._sent_wall.pop(k)), 1))
             elif msg.get("type") == "hello_ack":
                 self._acked = True
+            elif msg.get("type") == "keyframe":  # the ground lost a frame: resynchronise
+                self._force_key = True
+                self.log["keyframe_requests"] = self.log.get("keyframe_requests", 0) + 1
 
     def _send_frame(self, k: int) -> bool:
         s = self.sim
         rgb = s.rgb()
-        data = self.enc.encode(rgb)
+        data = self.enc.encode(rgb, key=self._force_key)
+        self._force_key = False
         st = s.state
         agl = st.pos[2] - s.ground_height(*st.pos[:2])
         telem = {"type": "telem", "frame": k, "t": round(s.t, 3),
                  "agl": round(float(agl + 0.01 * self.rng.standard_normal()), 3),
                  "roll": round(float(st.roll), 4), "pitch": round(float(st.pitch), 4),
                  "yaw": round(float(st.yaw), 4), "battery": 1.0, "bytes": len(data)}
-        self.sender.send(pack_json(telem), self.ground)  # before the frame it describes
+        self._last_packets = [pack_json(telem)] + fragment(k, s.t, data)
         ok = True
-        for d in fragment(k, s.t, data):
-            ok &= self.sender.send(d, self.ground)
+        for i, d in enumerate(self._last_packets):  # telemetry before the frame it describes
+            sent = self.sender.send(d, self.ground)
+            ok &= sent or i == 0
         self._sent_wall[k] = time.monotonic()
         self.log["frames_sent"] += 1
         if not ok:
@@ -146,17 +158,30 @@ class SimDroneServer:
         next_tick = time.monotonic()
         for k in range(c.max_steps):
             delivered = False
+            self._last_packets = []
             if s.drop_frame():
                 self.log["frames_lost_camera"] += 1
             else:
                 delivered = self._send_frame(k)
             self._log_step(k)
             if c.mode == "lockstep":
-                if delivered:
-                    t_wait = time.monotonic()
+                if delivered or self._last_packets:
+                    # wait for the answer; if none comes within rto, send the frame again
+                    # (like a retransmission timer: the drone cannot know what was lost)
+                    t_wait = t_sent = time.monotonic()
+                    tries = 0
                     while self.ack_frame < k:
-                        self._poll(0.05)
-                        if time.monotonic() - t_wait > c.lock_timeout_s:
+                        self._poll(0.02)
+                        now = time.monotonic()
+                        if now - t_sent > c.rto_s and tries < c.max_resends:
+                            for d in self._last_packets:
+                                self.sender.send(d, self.ground)
+                            tries += 1
+                            t_sent = now
+                            self.log["resends"] = self.log.get("resends", 0) + 1
+                        elif tries >= c.max_resends and now - t_sent > c.rto_s:
+                            break  # give up on this frame: fly on with the last command
+                        if now - t_wait > c.lock_timeout_s:
                             self.log["status"] = "ground_timeout"
                             return self._finish()
                 else:

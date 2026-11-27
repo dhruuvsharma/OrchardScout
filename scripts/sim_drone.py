@@ -38,7 +38,7 @@ def main() -> None:
     ap.add_argument("--mode", default="lockstep", choices=["lockstep", "realtime"])
     ap.add_argument("--time-scale", type=float, default=1.0)
     ap.add_argument("--codec", default="h264", choices=["h264", "jpeg"])
-    ap.add_argument("--bitrate", type=int, default=2500, help="kbit/s")
+    ap.add_argument("--bitrate", type=int, default=1200, help="kbit/s")
     ap.add_argument("--wifi", action="store_true", help="emulate a Wi-Fi link (delay, "
                     "jitter, 1 %% loss in bursts, 8 Mbit/s)")
     ap.add_argument("--loss", type=float, default=None, help="datagram loss (overrides)")

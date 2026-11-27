@@ -121,3 +121,46 @@ def test_video_file_source_and_undistortion(tmp_path):
     assert len(frames) == 3 and frames[0].rgb.shape == (120, 160, 3) and link.finished
     f, K2 = make_undistorter(K, None, 320, 240)
     assert np.allclose(K2, K) and f(np.zeros((2, 2))) is not None
+
+
+def test_lossy_h264_lockstep_recovers_with_key_frames():
+    import pytest
+
+    from orchardscout.link.codec import h264_available
+
+    if not h264_available():
+        pytest.skip("PyAV with libx264 not installed")
+    from orchardscout.link.ground import UdpDroneLink
+    from orchardscout.link.sim_drone import SimDroneConfig, SimDroneServer
+    from orchardscout.orchard import generate_layout, sample_start_pose
+    from orchardscout.sim import CameraConfig, OrchardSim
+
+    lay = generate_layout(1, "small")
+    sim = OrchardSim(lay, camera=CameraConfig(width=160, height=120), seed=1)
+    sim.reset(*sample_start_pose(lay, np.random.default_rng(1), "alley"))
+    vport, cport = 47621, 47622
+    server = SimDroneServer(sim, SimDroneConfig(video_port=vport, cmd_port=cport, codec="h264",
+                                                max_steps=40, lock_timeout_s=20.0,
+                                                bitrate_kbps=300, netem=NetEmConfig(loss=0.15),
+                                                rto_s=0.2, seed=3))
+    result = {}
+
+    def fly() -> None:
+        result.update(server.run())
+        sim.close()
+
+    th = threading.Thread(target=fly, daemon=True)
+    th.start()
+    link = UdpDroneLink(vport, "127.0.0.1", cport, hello_timeout=20.0)
+    got = 0
+    while not link.finished:
+        fr = link.get_frame(timeout=5.0)
+        if fr is None:
+            continue
+        got += 1
+        link.send_command(fr.seq, (0.3, 0.0), 0.0)
+    th.join(timeout=30.0)
+    link.close()
+    assert result["status"] == "max_steps"  # no deadlock after lost frames
+    assert result["frames_lost_link"] > 0 and result.get("resends", 0) > 0
+    assert got >= 35  # resent frames arrive; the decoder never loses its reference

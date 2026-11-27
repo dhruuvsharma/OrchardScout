@@ -30,7 +30,7 @@ from orchardscout import geometry as geo  # noqa: E402
 from orchardscout.agent import Agent, AgentConfig  # noqa: E402
 from orchardscout.explore import Explorer  # noqa: E402
 from orchardscout.metrics import icp_2d, match_points, size_errors, start_alignment_2d  # noqa: E402
-from orchardscout.orchard import generate_layout, sample_start_pose  # noqa: E402
+from orchardscout.orchard import WORLDS, generate_layout, sample_start_pose  # noqa: E402
 from orchardscout.sim import OrchardSim, RealismConfig  # noqa: E402
 from orchardscout.thermal import add_thermal_args, guard_from_args  # noqa: E402
 from orchardscout.trees import CLASS_NAMES  # noqa: E402
@@ -70,6 +70,28 @@ def gt_obstacles(layout) -> np.ndarray:
     """True non-trunk obstacles at flight height as (x, y, radius) discs (evaluation)."""
     out = []
     g = layout.ground
+    if layout.world == "farm":
+        from orchardscout import scene as sc
+
+        so = layout.scene.solids
+        lo, hi = 0.55, 1.45
+        e = so.ell[so.ell_cls != sc.TRUNK]
+        h = g.height(e[:, 0], e[:, 1])
+        m = (e[:, 2] - e[:, 5] - h < hi) & (e[:, 2] + e[:, 5] - h > lo)
+        out += [(x, y, max(rx, ry)) for x, y, _, rx, ry, _ in e[m]]
+        for c in so.cap[so.cap_cls != sc.TRUNK]:
+            for t in np.linspace(0, 1, 6):
+                q = c[0:3] + t * (c[3:6] - c[0:3])
+                r = c[6] + t * (c[7] - c[6])
+                if lo - r < q[2] - g.height(q[0], q[1]) < hi + r:
+                    out.append((q[0], q[1], max(r, 0.02)))
+        for b in so.box:
+            R = b[6:15].reshape(3, 3)
+            zext = float(np.abs(R[2]) @ b[3:6])
+            hb = g.height(b[0], b[1])
+            if b[2] - zext - hb < hi and b[2] + zext - hb > lo:
+                out.append((b[0], b[1], float(np.hypot(b[3], b[4]))))
+        return np.asarray(out).reshape(-1, 3)
     for _, x, y, z, rx, ry, rz in layout.bushes:
         if z + rz - g.height(x, y) > 0.55:
             out.append((x, y, max(rx, ry)))
@@ -168,7 +190,7 @@ def main() -> None:
     ap.add_argument("--no-compass", action="store_true")
     ap.add_argument("--no-lattice", action="store_true")
     ap.add_argument("--no-landmark", action="store_true", help="no landmark re-sighting")
-    ap.add_argument("--world", default="classic", choices=["classic", "realistic"],
+    ap.add_argument("--world", default="classic", choices=list(WORLDS),
                     help="realistic: terrain, tree classes, bushes, low branches, wind, latency, "
                          "camera effects, random lighting")
     ap.add_argument("--no-effects", action="store_true",
@@ -189,13 +211,13 @@ def main() -> None:
     guard = guard_from_args(args)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    world = "" if args.world == "classic" else "real_"
+    world = {"classic": "", "realistic": "real_", "farm": "farm_"}[args.world]
     tag = f"{world}{args.size}_s{args.seed}_{args.start}_{args.depth}_{args.pose}{args.tag}"
 
     layout = generate_layout(args.seed, args.size, world=args.world)
     gt = layout.ground_truth()
     realism = None
-    if args.world == "realistic" and not args.no_effects:
+    if args.world != "classic" and not args.no_effects:
         realism = RealismConfig.on(overcast_prob={"random": 0.3, "sun": 0.0,
                                                   "overcast": 1.0}[args.sky])
     sim = OrchardSim(layout, seed=args.seed, realism=realism)
@@ -309,7 +331,7 @@ def main() -> None:
                 lines.append(f"estimate: {e.n_rows} rows, {e.length_m:.1f} m x {e.width_m:.1f} m, "
                              f"row spacing {e.row_spacing_m:.2f} m")
             cls = agent.tree_classes()
-            if args.world == "realistic":
+            if args.world != "classic":
                 lines.append("trees: " + ", ".join(
                     f"{n} {int(np.sum(cls == i))}" for i, n in enumerate(CLASS_NAMES))
                     + f", unmeasured {int(np.sum(cls < 0))}   hazard cells {len(hazards)}")
@@ -433,7 +455,7 @@ def main() -> None:
                 if est else "no estimate"))
     plot_map(agent.mapper.grid, trunks_w, layout.trunks, traj_gt[:, :2, 3], p_est, corners_w,
              out / f"explore_{tag}_map.png", title=title, transform=(R, t), hazards_w=hz_w,
-             gt_obstacles=gt_obstacles(layout) if args.world == "realistic" else None,
+             gt_obstacles=gt_obstacles(layout) if args.world != "classic" else None,
              trunk_classes=classes)
     plot_size_convergence(hist, gt, out / f"explore_{tag}_size.png")
     plot_coverage(hist, out / f"explore_{tag}_coverage.png")

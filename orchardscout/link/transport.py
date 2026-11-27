@@ -57,9 +57,12 @@ class Reassembler:
         self.newest = -1
         self.completed = 0
         self.lost = 0
+        self._done: set[int] = set()  # recently completed frames (ignore resent copies)
 
     def add(self, hdr: tuple, payload: bytes) -> tuple[int, float, bytes] | None:
         seq, t, total, idx, cnt = hdr
+        if seq in self._done:
+            return None
         f = self.parts.setdefault(seq, {"t": t, "n": cnt, "total": total, "p": {}})
         f["p"][idx] = payload
         out = None
@@ -68,6 +71,9 @@ class Reassembler:
             del self.parts[seq]
             if len(data) == total:
                 self.completed += 1
+                self._done.add(seq)
+                if len(self._done) > 256:
+                    self._done = {s for s in self._done if s > seq - 128}
                 out = (seq, t, data)
         self.newest = max(self.newest, seq)
         for s in [s for s in self.parts if s < self.newest - self.max_age]:
