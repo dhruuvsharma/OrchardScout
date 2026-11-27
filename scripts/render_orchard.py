@@ -2,6 +2,7 @@
 orthographic top-down view and a plot of the layout.
 
     python scripts/render_orchard.py --size medium --seed 3 --views 4 --out runs/preview
+    python scripts/render_orchard.py --world realistic ...   # terrain, bushes, branches, effects
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from orchardscout.orchard import generate_layout, sample_start_pose  # noqa: E402
-from orchardscout.sim import OrchardSim  # noqa: E402
+from orchardscout.sim import OrchardSim, RealismConfig  # noqa: E402
 from orchardscout.viz import colorize_depth, plot_layout  # noqa: E402
 
 
@@ -27,6 +28,7 @@ def main() -> None:
     ap.add_argument("--size", default="medium", choices=["small", "medium", "large", "any"])
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--views", type=int, default=3, help="number of random drone poses")
+    ap.add_argument("--world", default="classic", choices=["classic", "realistic"])
     ap.add_argument("--out", default="runs/preview")
     args = ap.parse_args()
 
@@ -34,9 +36,10 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     t0 = time.perf_counter()
-    layout = generate_layout(args.seed, args.size)
+    layout = generate_layout(args.seed, args.size, world=args.world)
     t1 = time.perf_counter()
-    sim = OrchardSim(layout, seed=args.seed)
+    realism = RealismConfig.on() if args.world == "realistic" else None
+    sim = OrchardSim(layout, seed=args.seed, realism=realism)
     t2 = time.perf_counter()
     gt = layout.ground_truth()
     print(json.dumps(gt, indent=1))
