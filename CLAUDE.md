@@ -41,7 +41,7 @@ coloured by height), image filters and a drone <-> ground-station UDP video link
 .venv\Scripts\python scripts\eval_3d.py --size small --seed 2 --alleys 2      # 3-D voxel map vs truth (farm world)
 .venv\Scripts\python scripts\eval_filters.py --size small --seed 2           # image filters vs truth
 .venv\Scripts\python tools\fetch_model.py depth-anything/DA3METRIC-LARGE      # resumable model download (D:\Cache\models)
-.venv\Scripts\python -m pytest -q                                           # 93 tests, ~40 s
+.venv\Scripts\python -m pytest -q                                           # 94 tests, ~40 s
 .venv\Scripts\ruff check .
 .venv\Scripts\python tools\kb.py build --check                              # knowledge graph
 ```

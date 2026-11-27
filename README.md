@@ -490,7 +490,7 @@ python scripts/eval_vo.py --size medium --seed 2 --alleys 3            # odometr
 python scripts/run_explore.py --world realistic --size small --seed 0  # realistic world
 python scripts/eval_trunks.py --world realistic --size small --seed 1  # trunk position, size
 python tools/gpu_watchdog.py --match run_explore --pause-at 65         # during batches
-pytest                                                                 # 69 tests
+pytest                                                                 # 94 tests
 ```
 
 On a GTX 1650 the camera-only agent runs at ~2-3 steps per second with three runs sharing
@@ -506,6 +506,8 @@ orchardscout/
   sim.py                    MuJoCo scene, flight model, cameras, collisions
   depth.py, scale.py        monocular metric depth; scale from the ground plane
   terrain.py, trees.py      uneven ground; tree size classes (by trunk diameter)
+  farm.py, treegen.py       the farm world: procedural trees, clutter, walls, fences, sheds
+  scene.py                  solids (collisions, truth) and render meshes with classes
   masks.py, perception.py   sky / depth-ramp masks; per-frame front end
   trunk_vision.py           trunk diameter (and bush colour check) from the image
   hazards.py                bushes, branches and other non-trunk obstacles at flight height
@@ -514,18 +516,28 @@ orchardscout/
   mapping.py                occupancy grid, trunk landmarks, drift correction, spacing
   size_estimation.py        rows, spacing and extent from trunk positions
   explore.py, control.py    frontier explorer with safety layer; path follower
-  agent.py                  everything that runs on the drone, in one step() call
+  agent.py                  the perception and mapping pipeline, in one step() call
+  voxels.py, export3d.py    3-D voxel map; HTML viewer, GLB / PLY meshes, still image
+  filters.py                image filters and rule-based labels
+  eval3d.py                 3-D map scores against the farm world's surfaces (evaluation)
+  link/                     drone <-> ground station: UDP framing, Wi-Fi emulation, H.264,
+                            simulated drone, ground side, Tello, video file
   geometry.py, metrics.py, viz.py
-scripts/   run_explore, summarize, make_video, build_writeup, eval_depth, eval_vo, eval_mapping, ...
-tests/     69 tests (layout, geometry, simulator, realism, scale, VO, mapping, trunk fusion,
-           hazards, size, explorer, thermal guard)
+scripts/   run_explore, summarize, make_video, build_writeup, eval_depth, eval_vo, eval_mapping,
+           sim_drone, ground_station, run_networked, summarize_net, eval_3d, eval_filters,
+           sweep_voxels, ...
+tools/     gpu_watchdog, fetch_model (resumable model download), kb (knowledge graph)
+tests/     94 tests (layout, geometry, simulator, realism, farm world, scale, VO, mapping,
+           trunk fusion, hazards, voxels, filters, link, size, explorer, thermal guard)
 docs/      figures, demo video, one-page write-up
 ```
 
 ## Limitations and next steps
 
 * Simulation only, with rasterised rendering; numbers on real orchard footage would differ.
-  Next: Isaac Lab / PX4 on an RTX machine, and real orchard video for the sim-to-real gap.
+  Isaac Lab / Isaac Sim needs at least an RTX 3070 and 32 GB of RAM, more than this PC
+  has. Next: real orchard video through the ground station ([`ground_station.py --link
+  video`](scripts/ground_station.py)) for the sim-to-real gap, then a Tello.
 * No global pose-graph optimisation or loop closure. On the largest orchards (0.9-1.6 km of
   flight) drift near the edges can exceed half a row spacing and add or drop an edge row;
   re-seen rows are the natural loop-closure constraint. The raw trunk map also keeps

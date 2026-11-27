@@ -29,6 +29,22 @@ class LinkFrame:
     received: float = 0.0  # wall time of arrival (ground clock)
 
 
+def make_undistorter(K: np.ndarray, dist, width: int, height: int):
+    """(undistort function, new pinhole K) for a calibrated lens; identity without ``dist``.
+
+    The pipeline assumes a pinhole camera, so real frames are undistorted first; the new
+    K keeps only valid pixels (alpha 0)."""
+    import cv2
+
+    K = np.asarray(K, float)
+    if dist is None or not np.any(np.asarray(dist, float)):
+        return (lambda img: img), K
+    dist = np.asarray(dist, float)
+    newK, _ = cv2.getOptimalNewCameraMatrix(K, dist, (width, height), 0.0)
+    m1, m2 = cv2.initUndistortRectifyMap(K, dist, None, newK, (width, height), cv2.CV_16SC2)
+    return (lambda img: cv2.remap(img, m1, m2, cv2.INTER_LINEAR)), newK
+
+
 class DroneLink:
     """What the ground station needs from a drone."""
 
@@ -154,4 +170,4 @@ class UdpDroneLink(DroneLink):
         self.sock.close()
 
 
-__all__ = ["LinkFrame", "DroneLink", "UdpDroneLink"]
+__all__ = ["LinkFrame", "DroneLink", "UdpDroneLink", "make_undistorter"]

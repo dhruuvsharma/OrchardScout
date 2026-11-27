@@ -25,7 +25,7 @@ import time
 import numpy as np
 
 from .codec import H264Decoder
-from .ground import DroneLink, LinkFrame
+from .ground import DroneLink, LinkFrame, make_undistorter
 
 TELLO = ("192.168.10.1", 8889)
 
@@ -40,7 +40,8 @@ def tello_intrinsics(width: int = 960, height: int = 720, diag_fov_deg: float = 
 class TelloLink(DroneLink):
     def __init__(self, K: np.ndarray | None = None, pitch_deg: float = 0.0,
                  altitude: float = 1.0, speed_per_unit: float = 0.01,
-                 yaw_rate_per_unit: float = np.deg2rad(1.0), takeoff: bool = True) -> None:
+                 yaw_rate_per_unit: float = np.deg2rad(1.0), takeoff: bool = True,
+                 dist=None) -> None:
         self.cmd_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.cmd_sock.bind(("0.0.0.0", 8889))
         self.cmd_sock.settimeout(5.0)
@@ -53,6 +54,7 @@ class TelloLink(DroneLink):
         self.speed_per_unit = speed_per_unit
         self.yaw_per_unit = yaw_rate_per_unit
         K = tello_intrinsics() if K is None else np.asarray(K, float)
+        self.undistort, K = make_undistorter(K, dist, 960, 720)
         self.camera = {"K": K.tolist(), "width": 960, "height": 720, "pitch_deg": pitch_deg,
                        "altitude": altitude, "dt": 1.0 / 30.0, "codec": "h264"}
         self.decoder = H264Decoder()
@@ -105,6 +107,7 @@ class TelloLink(DroneLink):
             except (TimeoutError, OSError):
                 continue
             for rgb in self.decoder.decode_stream(data):
+                rgb = self.undistort(rgb)
                 fr = LinkFrame(self._seq, time.monotonic() - self._t0, rgb,
                                telemetry=dict(self.state), received=time.monotonic())
                 self._seq += 1

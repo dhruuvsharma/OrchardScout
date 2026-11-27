@@ -93,3 +93,31 @@ def test_lockstep_flight_over_loopback():
     assert seen == list(range(6))
     assert result["status"] == "max_steps" and result["commands"] == 6
     assert result["distance_m"] > 0.05
+
+
+def test_video_file_source_and_undistortion(tmp_path):
+    import json
+
+    import cv2
+
+    from orchardscout.link.ground import make_undistorter
+    from orchardscout.link.video_file import VideoFileLink
+
+    path = str(tmp_path / "v.avi")
+    wr = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"MJPG"), 30, (320, 240))
+    for k in range(9):
+        img = np.full((240, 320, 3), 40 * (k % 5), np.uint8)
+        wr.write(img)
+    wr.release()
+    K = np.array([[300.0, 0, 160], [0, 300.0, 120], [0, 0, 1]])
+    cal = tmp_path / "cam.json"
+    cal.write_text(json.dumps({"K": K.tolist(), "dist": [-0.2, 0.05, 0, 0, 0],
+                               "width": 320, "height": 240, "pitch_deg": 7.0}))
+    link = VideoFileLink(path, cal, every=3, resize_width=160)
+    assert link.camera["width"] == 160 and link.camera["pitch_deg"] == 7.0
+    frames = []
+    while (fr := link.get_frame()) is not None:
+        frames.append(fr)
+    assert len(frames) == 3 and frames[0].rgb.shape == (120, 160, 3) and link.finished
+    f, K2 = make_undistorter(K, None, 320, 240)
+    assert np.allclose(K2, K) and f(np.zeros((2, 2))) is not None

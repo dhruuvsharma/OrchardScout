@@ -52,9 +52,10 @@ def open_link(args):
     if args.link == "tello":
         from orchardscout.link.tello import TelloLink
 
-        K = json.loads(Path(args.calib).read_text())["K"] if args.calib else None
-        return TelloLink(K=None if K is None else np.asarray(K), pitch_deg=args.pitch,
-                         altitude=args.altitude)
+        cal = json.loads(Path(args.calib).read_text()) if args.calib else {}
+        return TelloLink(K=np.asarray(cal["K"]) if "K" in cal else None,
+                         pitch_deg=cal.get("pitch_deg", args.pitch),
+                         altitude=cal.get("altitude", args.altitude), dist=cal.get("dist"))
     from orchardscout.link.video_file import VideoFileLink
 
     return VideoFileLink(args.video, args.calib, every=args.every, pitch_deg=args.pitch,
