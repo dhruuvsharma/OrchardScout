@@ -178,8 +178,8 @@ def main() -> None:
     ap.add_argument("--precision", default="fp16", choices=["fp16", "fp32"],
                     help="depth network precision (fp16: half the GPU time and heat)")
     ap.add_argument("--no-hazards", action="store_true", help="ignore non-trunk obstacles")
-    ap.add_argument("--fusion", default="info", choices=["info", "mean"],
-                    help="trunk landmark fusion: information form or the old weighted mean")
+    ap.add_argument("--fusion", default="mean", choices=["info", "mean"],
+                    help="trunk landmark fusion: range-weighted mean or information form")
     ap.add_argument("--out", default="runs/explore")
     add_thermal_args(ap)
     args = ap.parse_args()
@@ -250,7 +250,15 @@ def main() -> None:
             sim.step((0.0, 0.0), 0.3)
             continue
         if T_M_W is None:
-            T_M_W = res.T_M_cam @ geo.invert_T(T_W)
+            # Perfect pose (diagnostic) uses the world pose in a level map frame: heading and
+            # position from the first agent pose, no tilt. The agent's first frame is levelled
+            # on the ground plane under the start; on a hillside that tilt (a few degrees)
+            # grew to a height error of ~1 m across a medium orchard, trunks left the
+            # detection band and the ground entered the hazard band. (The odometry itself
+            # re-levels on the local ground every frame.)
+            Rm = res.T_M_cam[:3, :3] @ T_W[:3, :3].T
+            Rz = geo.rot_z(float(np.arctan2(Rm[1, 0], Rm[0, 0])))
+            T_M_W = geo.make_T(Rz, res.T_M_cam[:3, 3] - Rz @ T_W[:3, 3])
             R, t = start_alignment_2d(res.T_M_cam, T_W)
         if traj_gt:
             distance += float(np.linalg.norm(T_W[:2, 3] - traj_gt[-1][:2, 3]))

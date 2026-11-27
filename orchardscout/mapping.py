@@ -7,8 +7,8 @@ Three maps are built from each frame's metric depth and the visual-odometry pose
   to it, because the only obstacles at flight height are trunks, which span from the ground
   to the canopy and would block the ray. Points at trunk height mark their cell occupied.
 * ``TrunkMap``: per-frame trunk detections (clusters of points at trunk height) fused into
-  landmarks, in information form with anisotropic per-detection covariance (precise
-  bearing, uncertain range). Trunk diameters measured in the image
+  landmarks (range-weighted mean; an information-form option triangulates from bearings,
+  see ``TrunkConfig.fusion``). Trunk diameters measured in the image
   (:mod:`orchardscout.trunk_vision`) give each tree a size class. Landmarks give the orchard
   size estimate and correct odometry drift.
 * ``HazardGrid`` (:mod:`orchardscout.hazards`): bushes, low branches and other non-trunk
@@ -206,8 +206,11 @@ class TrunkConfig:
     # detection therefore gets an anisotropic covariance, and landmarks are fused in
     # information form, so views from different directions triangulate the trunk from
     # bearings instead of averaging biased ranges. The across-ray sigma also covers the
-    # heading error of the pose (about 1 deg). ``fusion="mean"`` is the old scalar weighting.
-    fusion: str = "info"  # "info" or "mean"
+    # heading error of the pose (about 1 deg). ``fusion="mean"`` is the scalar weighting.
+    # Default "mean": in closed-loop flights (classic small #0-#2, camera only) "info" was
+    # not better (rows 2 of 3 exact vs 3 of 3; sizes and trunk precision better on two
+    # orchards with "mean", on one with "info"), although it triangulates better in tests.
+    fusion: str = "mean"  # "info" or "mean"
     sigma_range: tuple[float, float] = (0.05, 0.06)  # m: a + b * range, along the ray
     sigma_across: tuple[float, float] = (0.02, 0.02)  # m: a + b * range, across the ray
     # Tree size: trunk diameters measured in the image (trunk_vision), within this range
@@ -232,9 +235,9 @@ def detection_info(dets: np.ndarray, cam_xy: np.ndarray, cfg: TrunkConfig) -> np
 class TrunkMap:
     """Trunk landmarks fused from per-frame detections.
 
-    ``fusion="info"`` (default): information form, Lambda = sum Lambda_i and
-    eta = sum Lambda_i z_i, position = Lambda^-1 eta, with anisotropic per-detection
-    information (``detection_info``). ``"mean"``: weighted mean with weight 1 / range^2.
+    ``fusion="mean"`` (default): weighted mean with weight 1 / range^2. ``"info"``:
+    information form, Lambda = sum Lambda_i and eta = sum Lambda_i z_i, position =
+    Lambda^-1 eta, with anisotropic per-detection information (``detection_info``).
     Each landmark also keeps the trunk diameters measured in the image, for its size class.
     """
 
