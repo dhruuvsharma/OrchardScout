@@ -405,6 +405,7 @@ def main() -> None:
         "hazards": None if args.no_hazards else hazard_scores(hz_icp, layout,
                                                                traj_gt[:, :2, 3], obs_frames),
         "hazard_stops": explorer.n_hazard_stops,
+        "bumps": explorer.n_bumps,
         **guard.stats.to_dict(),
         "vo_final_xy_error_m": float(err[-1]),
         "vo_drift_pct": float(100 * err[-1] / max(distance, 1e-9)),

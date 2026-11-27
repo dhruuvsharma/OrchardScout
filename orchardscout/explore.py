@@ -19,6 +19,9 @@ trunk landmarks). It never sees the simulator's ground truth.
 * Hazards (bushes, low branches; :mod:`orchardscout.hazards`) are obstacles like trunks:
   drawn into every planning grid (also the fallback one), checked by the safety layer every
   step and along the next metres of the path, and avoided when leaving a tight spot.
+* Bumps: when the drone commands forward motion but the odometry shows almost none, it is
+  pressing against something the camera did not map; a hazard goes just ahead, the drone
+  backs off and replans.
 """
 
 from __future__ import annotations
@@ -97,6 +100,13 @@ class ExploreConfig:
     hazard_radius: float = 0.1  # m drawn around each hazard cell before inflation
     # a hazard cell centre is up to 0.1 m inside the obstacle; the drone's radius is 0.18 m
     hazard_safety: float = 0.38  # m: closer than this to a hazard cell -> back away
+    # Bump detection (see Explorer._bump_check); bump_window 0 turns it off.
+    bump_window: int = 5  # steps (0.5 s) of forward command to judge progress over
+    bump_min_speed: float = 0.4  # m/s commanded forward in every step of the window
+    bump_ratio: float = 0.25  # blocked if the odometry moved less than this share
+    bump_ahead: float = 0.4  # m: hazard placed this far ahead of the drone
+    bump_backoff_steps: int = 8
+    bump_backoff_speed: float = 0.3  # m/s backwards
     follower: FollowerConfig = field(
         default_factory=lambda: FollowerConfig(cruise_speed=1.0, max_yaw_rate=0.6)
     )
@@ -143,6 +153,13 @@ class Explorer:
         self._force_replan = False
         self._hazards = np.zeros((0, 2))
         self.n_hazard_stops = 0
+        from collections import deque
+
+        self.bumps: list[np.ndarray] = []  # where the drone was blocked (map frame)
+        self.n_bumps = 0
+        self._cmd_hist: deque = deque(maxlen=self.cfg.bump_window + 2)
+        self._pos_hist: deque = deque(maxlen=self.cfg.bump_window + 2)
+        self._backoff = 0
 
     # ------------------------------------------------------------ planning
     def _planning_grid(self, grid: OccupancyGrid, trunks: np.ndarray,
@@ -318,9 +335,47 @@ class Explorer:
         if obstacles is None:
             obstacles = trunks
         self._hazards = np.zeros((0, 2)) if hazards is None else np.asarray(hazards)
-        v, w = self._command(T_M_cam, grid, trunks, obstacles)
-        v, w = self._safety(T_M_cam, obstacles, v, w)
-        return self._hazard_safety(T_M_cam, v, w)
+        bumped = self._bump_check(T_M_cam)
+        if len(self.bumps):
+            self._hazards = np.vstack([self._hazards.reshape(-1, 2), np.asarray(self.bumps)])
+        if bumped:
+            v, w = np.array([-self.cfg.bump_backoff_speed, 0.0]), 0.0
+        else:
+            v, w = self._command(T_M_cam, grid, trunks, obstacles)
+            v, w = self._safety(T_M_cam, obstacles, v, w)
+            v, w = self._hazard_safety(T_M_cam, v, w)
+        self._cmd_hist.append(float(v[0]))
+        return v, w
+
+    def _bump_check(self, T_M_cam: np.ndarray) -> bool:
+        """Blocked by something not mapped: forward commands for ``bump_window`` steps, but
+        the odometry moved less than ``bump_ratio`` of the commanded distance. Then a hazard
+        is put just ahead (where the drone pressed against it), and the drone backs off for
+        ``bump_backoff_steps`` and replans. Monocular depth misses or misplaces many low
+        branches and small bushes; in realism_v3 the drone pressed on into one for 10-22 s
+        at full commanded speed. A real flight controller would also feel the contact."""
+        c = self.cfg
+        xy = T_M_cam[:2, 3].copy()
+        self._pos_hist.append(xy)
+        if self._backoff > 0:
+            self._backoff -= 1
+            return True
+        n = c.bump_window
+        if n <= 0 or len(self._cmd_hist) < n or len(self._pos_hist) < n + 1:
+            return False
+        cmd = np.asarray(list(self._cmd_hist)[-n:])
+        if cmd.min() < c.bump_min_speed:
+            return False
+        moved = float(np.linalg.norm(self._pos_hist[-1] - self._pos_hist[-1 - n]))
+        if moved >= c.bump_ratio * cmd.sum() * 0.1:  # 0.1 s per step
+            return False
+        f = T_M_cam[:2, 2] / (np.linalg.norm(T_M_cam[:2, 2]) + 1e-9)
+        self.bumps.append(xy + f * c.bump_ahead)
+        self.n_bumps += 1
+        self._backoff = c.bump_backoff_steps
+        self._force_replan = True
+        self._cmd_hist.clear()
+        return True
 
     def _hazard_safety(self, T_M_cam: np.ndarray, v: np.ndarray,
                        w: float) -> tuple[np.ndarray, float]:

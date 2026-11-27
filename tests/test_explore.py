@@ -126,3 +126,32 @@ def test_near_tree_cost_keeps_paths_in_the_alley_centre():
         off.append(float(np.median(np.abs(plan.path[inside, 1] - 2.0))))
     assert off[1] < off[0]
     assert off[1] <= 0.6
+
+
+def test_bump_when_commanding_forward_without_moving():
+    """Commanded forward, odometry stays put: a hazard is placed ahead and the drone backs
+    off; moving as commanded never triggers it."""
+    g = _grid_with_free_box(-5, 5, -5, 5)
+    trunks = np.array([[3.0, 3.0], [-3.0, 3.0], [3.0, -3.0]])
+
+    def pose(x, y, yaw=0.0):
+        T = np.eye(4)
+        f = np.array([np.cos(yaw), np.sin(yaw)])
+        T[:2, 2] = f  # camera optical axis (forward) in the map frame
+        T[:2, 3] = (x, y)
+        return T
+
+    ex = Explorer()
+    for _ in range(7):  # 1 m/s commanded every step, but the pose does not change
+        ex._cmd_hist.append(1.0)
+        ex._bump_check(pose(0.0, 0.0))
+    assert ex.n_bumps == 1
+    assert np.allclose(ex.bumps[0], [ex.cfg.bump_ahead, 0.0])
+    v, w = ex.command(pose(0.0, 0.0), g, trunks, trunks)  # still backing off
+    assert v[0] < 0 and w == 0.0
+    ex2 = Explorer()
+    ex2.mode = ex2.FOLLOW
+    for k in range(12):  # moving 0.1 m per step while commanding 1 m/s: no bump
+        ex2._cmd_hist.append(1.0)
+        ex2._bump_check(pose(0.1 * k, 0.0))
+    assert ex2.n_bumps == 0
