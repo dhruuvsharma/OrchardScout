@@ -47,6 +47,11 @@ class ExploreConfig:
     # paths stay in the alleys and headlands.
     far_from_trees: float = 3.0  # m
     far_cost: float = 2.5  # multiplier
+    # Low branches grow out of the trunks into the alleys (0.7-1.6 m), and monocular depth
+    # misses about 40 % of them, so cells close to a mapped trunk can cost more: paths then
+    # keep to the alley centre. 1.0 = off.
+    near_trees: float = 1.4  # m
+    near_cost: float = 1.0  # multiplier
     relevance_min_obs: int = 4  # sightings before a tree makes nearby frontiers relevant
     final_spins: int = 3  # look around before declaring the orchard explored (at most)
     min_frontier_cells: int = 3
@@ -173,11 +178,13 @@ class Explorer:
         return obstacle, free, unknown, origin
 
     def _graph(self, obstacle: np.ndarray, free: np.ndarray,
-               far: np.ndarray | None = None) -> csr_matrix:
+               far: np.ndarray | None = None, near: np.ndarray | None = None) -> csr_matrix:
         H, W = obstacle.shape
         cost = np.where(free, 1.0, self.cfg.unknown_cost)
         if far is not None:
             cost = cost * np.where(far, self.cfg.far_cost, 1.0)
+        if near is not None:
+            cost = cost * np.where(near, self.cfg.near_cost, 1.0)
         idx = np.arange(H * W).reshape(H, W)
         rows, cols, wts = [], [], []
         for di, dj in ((0, 1), (1, 0), (1, 1), (1, -1)):
@@ -225,11 +232,13 @@ class Explorer:
         if obstacle[start[0], start[1]]:  # inside an inflated obstacle
             solid = np.vstack([obstacles.reshape(-1, 2), self._hazards.reshape(-1, 2)])
             start = self._exit_cell(xy, start, obstacle, solid, to_xy)
-        far = None
+        far = near = None
         if len(obstacles):
             ctr = to_xy(np.argwhere(np.ones((H, W), bool)))
-            far = (cKDTree(obstacles).query(ctr)[0] > c.far_from_trees).reshape(H, W)
-        G = self._graph(obstacle, free, far)
+            dtree = cKDTree(obstacles).query(ctr)[0].reshape(H, W)
+            far = dtree > c.far_from_trees
+            near = dtree < c.near_trees if c.near_cost != 1.0 else None
+        G = self._graph(obstacle, free, far, near)
         dist, pred = dijkstra(G, indices=start[0] * W + start[1], return_predecessors=True)
         dist = dist.reshape(H, W)
 

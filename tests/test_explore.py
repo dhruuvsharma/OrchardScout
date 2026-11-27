@@ -102,3 +102,27 @@ def test_safety_layer_backs_away_from_a_close_trunk():
     assert v[0] < 0  # moves backwards, away from the trunk ahead
     v, w = ex._safety(T, np.array([[0.8, 0.0]]), np.array([1.0, 0.0]), 0.2)
     assert v[0] == 0.0  # trunk within the look-ahead: stop
+
+
+def test_near_tree_cost_keeps_paths_in_the_alley_centre():
+    """Two rows 4 m apart, fenced so the only frontier is at the far end of the alley; the
+    start is close to one row. With a cost near trunks the path runs nearer the alley centre
+    (y = 2), away from where low branches hang."""
+    g = _grid_with_free_box(-9, 9, -1, 5)
+    for x0, x1, y0, y1 in ((-9, 9, -1, -0.4), (-9, 9, 4.4, 5), (-9, -8.4, -1, 5)):  # fences
+        xs_, ys_ = np.meshgrid(np.arange(x0, x1, 0.1), np.arange(y0, y1, 0.1))
+        ij = g.to_cell(np.column_stack([xs_.ravel(), ys_.ravel()]))
+        g.logodds[ij[:, 0], ij[:, 1]] = 3.0
+    xs = np.arange(-9.0, 9.1, 2.0)
+    trunks = np.vstack([np.column_stack([xs, np.zeros_like(xs)]),
+                        np.column_stack([xs, np.full_like(xs, 4.0)])])
+    off = []
+    for near_cost in (1.0, 3.0):
+        ex = Explorer(ExploreConfig(relevance_radius=8.0, near_cost=near_cost))
+        ex.start_xy = np.array([-6.0, 1.0])
+        plan = ex._make_plan(np.array([-6.0, 1.0]), g, trunks, trunks)
+        assert plan is not None and plan.goal[0] > 7.0  # down the alley
+        inside = (plan.path[:, 0] > -4) & (plan.path[:, 0] < 6)
+        off.append(float(np.median(np.abs(plan.path[inside, 1] - 2.0))))
+    assert off[1] < off[0]
+    assert off[1] <= 0.6

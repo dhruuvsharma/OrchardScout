@@ -178,6 +178,9 @@ def main() -> None:
     ap.add_argument("--precision", default="fp16", choices=["fp16", "fp32"],
                     help="depth network precision (fp16: half the GPU time and heat)")
     ap.add_argument("--no-hazards", action="store_true", help="ignore non-trunk obstacles")
+    ap.add_argument("--near-tree-cost", type=float, default=None,
+                    help="path cost multiplier within 1.4 m of a mapped trunk (keeps paths in "
+                         "the alley centre, away from low branches); default: explorer's")
     ap.add_argument("--fusion", default="mean", choices=["info", "mean"],
                     help="trunk landmark fusion: range-weighted mean or information form")
     ap.add_argument("--out", default="runs/explore")
@@ -216,6 +219,8 @@ def main() -> None:
     agent = Agent(sim.K, sim.cam_cfg.pitch_deg, sim.drone_cfg.altitude, depth_fn, cfg,
                   seed=args.seed)
     explorer = Explorer()
+    if args.near_tree_cost is not None:
+        explorer.cfg.near_cost = args.near_tree_cost
     explorer.debug = args.debug
 
     writer = None
