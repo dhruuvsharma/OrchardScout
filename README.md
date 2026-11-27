@@ -338,6 +338,7 @@ classic orchard of the same seed):
 | small #2: 6 rows, 24 x 27 m | sun, 1.9 m/s | 6 / 6 | +1.6 % | -3.1 % | 211 | 0 | 84 % (96 / 133) | 41 % |
 | medium #0: 12 rows, 47 x 34 m | sun, 2.3 m/s | 12 / 12 | +2.7 % | -1.1 % | 414 | 13 (11 branch, 2 trunk) | 77 % (355 / 491) | 26 % |
 | small #0-#2, perfect depth + pose | | 6/6, 5/5, 6/6 | -0.4 to +0.1 % | -2.0 to +2.2 % | 126-177 | 1 (bush, 0.1 s) | 98-100 % | 100 % |
+| medium #0, perfect depth + pose (a7d2706) | sun, 2.3 m/s | 12 / 12 | +0.1 % | +0.2 % | 507 | 0 | 100 % (291 / 342) | 95 % |
 
 Rows were counted exactly in all five camera-only runs. *Contacts*: contact events
 (consecutive steps against one object). *Classified*: mapped trees with at least two
@@ -349,10 +350,15 @@ the classic world.
 * Hazards from monocular depth. With perfect depth every bush and branch seen within 4 m is
   marked; with the network only 14-59 %. Approaching 21 low branches head-on, the network
   marked 12 (perfect depth: 21, all at 4 m). Small leaf clusters and thin branches get the
-  depth of the canopy behind them. Most contacts are with low branches (13 events in the
-  medium orchard). A path cost near trunks (keep to the alley centre, `--near-tree-cost`)
-  is being tested; a forward rangefinder or a learned obstacle segmentation are the next
-  candidates.
+  depth of the canopy behind them. Most contacts are with low branches. Contact
+  diagnostics showed the worst ones were the drone pressing on at full commanded speed
+  into a branch or bush dead ahead, in view, but placed 0.5-2 m too far (19.6 s against one
+  branch). **Bump detection** (1c7855f) now notices forward commands without odometry
+  motion, puts a hazard ahead, backs off and replans: on medium #0, 18 contact events
+  totalling 2.6 s (longest 0.5 s), against 15 totalling 29.8 s without it; 12/12 rows in
+  both; no false bump on small #2. The drone still touches what the camera misses. Keeping
+  to the alley centre (`--near-tree-cost`) did not help in one run. A forward rangefinder
+  or a learned obstacle segmentation are the next candidates.
 * Trees classified: only 60-75 % of mapped trees get the two close diameter measurements a
   class needs.
 * Trunk fusion: an information-form fusion (bearing-precise, range-uncertain detections,
