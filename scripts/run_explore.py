@@ -231,6 +231,8 @@ def main() -> None:
     h_start = sim.ground_height(*sim.state.pos[:2])
     obs_gt = gt_obstacles(layout)
     obs_frames = np.zeros(len(obs_gt), np.int64)  # frames each obstacle was in view (eval)
+    contacts: list[dict] = []  # situation at the start of each contact (eval)
+    hazards = np.zeros((0, 2))
     for step in range(args.max_steps):
         T_W = sim.T_world_cam()
         override = None
@@ -306,6 +308,27 @@ def main() -> None:
         if sim.drop_frame():  # the camera drops a frame: the drone flies on unseen
             sim.step(v, w)
         hit = sim.step(v, w)
+        if hit.collided and (not contacts or contacts[-1]["with"] != hit.collision_with
+                             or sim.t - contacts[-1]["t"] > 1.0):
+            # diagnostics for the first step of each contact (evaluation only)
+            p_m = res.T_M_cam[:2, 3]
+            near_hz = np.linalg.norm(hazards - p_m, axis=1).min() if len(hazards) else None
+            ptr = agent.mapper.trunks.provisional(3)
+            near_tr = np.linalg.norm(ptr - p_m, axis=1).min() if len(ptr) else None
+            k = (int(np.argmin(np.linalg.norm(obs_gt[:, :2] - sim.state.pos[:2], axis=1)))
+                 if len(obs_gt) else None)
+            fwd = np.array([np.cos(sim.state.yaw), np.sin(sim.state.yaw)])
+            to_obs = (obs_gt[k, :2] - sim.state.pos[:2]) if k is not None else None
+            contacts.append({
+                "t": round(sim.t, 1), "with": hit.collision_with, "mode": explorer.mode,
+                "cmd_v": [round(float(x), 2) for x in v], "cmd_w": round(float(w), 2),
+                "nearest_hazard_cell_m": None if near_hz is None else round(float(near_hz), 2),
+                "nearest_mapped_trunk_m": None if near_tr is None else round(float(near_tr), 2),
+                "nearest_obstacle_frames_in_view": None if k is None else int(obs_frames[k]),
+                "nearest_obstacle_bearing_deg": None if k is None else round(float(np.degrees(
+                    np.arctan2(fwd[0] * to_obs[1] - fwd[1] * to_obs[0], fwd @ to_obs))), 0),
+                "wind_drift_mps": round(float(np.linalg.norm(sim._drift)), 2),
+            })
         if hit.collided and args.debug:
             p_m = res.T_M_cam[:2, 3]
             dmin = (np.min(np.linalg.norm(trunks - p_m, axis=1)) if len(trunks) else np.inf)
@@ -352,6 +375,7 @@ def main() -> None:
         "collisions": len(sim.collisions),  # simulation steps in contact
         "collision_events": events,
         "collision_events_by_type": by_type,
+        "contact_diagnostics": contacts,
         "world": args.world,
         "effects": realism is not None,
         "precision": args.precision if args.depth == "net" else None,
