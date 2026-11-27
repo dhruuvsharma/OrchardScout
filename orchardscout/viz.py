@@ -45,12 +45,18 @@ def plot_trajectories(layout, p_gt, p_est, dist, err, path: str | Path, title: s
     plt.close(fig)
 
 
+CLASS_COLORS_HEX = ["#f2a541", "#d1495b", "#6a2c70"]  # small, medium, large
+CLASS_COLORS_RGB = [(242, 165, 65), (209, 73, 91), (150, 70, 170)]
+
+
 def plot_map(grid, trunks_w, gt_trunks, traj_gt, traj_est, corners_w, path, title="",
-             transform=None) -> None:
+             transform=None, hazards_w=None, gt_obstacles=None, trunk_classes=None) -> None:
     """Occupancy grid (in world coordinates via ``transform``), trunks, paths, estimate box.
 
     ``transform``: (R, t) taking map-frame xy to world xy. The grid is drawn in the map
     frame rotated into the world, so it is resampled with nearest neighbour.
+    ``hazards_w``: mapped hazard cells (world); ``gt_obstacles``: (K, 3) x, y, radius of
+    true bushes and branch leaves; ``trunk_classes``: size class per mapped trunk.
     """
     import matplotlib
 
@@ -81,7 +87,25 @@ def plot_map(grid, trunks_w, gt_trunks, traj_gt, traj_est, corners_w, path, titl
     ax.imshow(img, origin="lower", extent=[lo[0], hi[0], lo[1], hi[1]], interpolation="nearest")
     ax.scatter(gt_trunks[:, 0], gt_trunks[:, 1], s=30, facecolors="none", edgecolors="#8a5a00",
                lw=1.0, label="true trunks")
-    if len(trunks_w):
+    if gt_obstacles is not None and len(gt_obstacles):
+        for k, (x, y, r) in enumerate(gt_obstacles):
+            ax.add_patch(plt.Circle((x, y), r, fill=False, ec="#2b7a3d", lw=0.8, ls=":",
+                                    label="true bushes / branches" if k == 0 else None))
+    if hazards_w is not None and len(hazards_w):
+        ax.scatter(hazards_w[:, 0], hazards_w[:, 1], s=6, marker="s", c="#ff7f0e",
+                   label="mapped hazards")
+    if len(trunks_w) and trunk_classes is not None and len(trunk_classes) == len(trunks_w):
+        names = ["small", "medium", "large"]
+        un = trunk_classes < 0
+        if un.any():
+            ax.scatter(trunks_w[un, 0], trunks_w[un, 1], s=9, c="#888888",
+                       label="mapped trunks (size unmeasured)")
+        for k in range(3):
+            m = trunk_classes == k
+            if m.any():
+                ax.scatter(trunks_w[m, 0], trunks_w[m, 1], s=12, c=CLASS_COLORS_HEX[k],
+                           label=f"mapped trunks: {names[k]}")
+    elif len(trunks_w):
         ax.scatter(trunks_w[:, 0], trunks_w[:, 1], s=9, c="#d1495b", label="mapped trunks")
     ax.plot(traj_gt[:, 0], traj_gt[:, 1], c="#2b7a3d", lw=1.5, label="true path")
     ax.plot(traj_est[:, 0], traj_est[:, 1], c="#3366cc", lw=1.0, ls="--", label="VO path")
@@ -126,8 +150,11 @@ def plot_size_convergence(hist: list[dict], gt: dict, path) -> None:
 
 
 def render_map_panel(grid, trunks, traj_xy, T_M_cam, plan=None, frontiers=None, est=None,
-                     size=(720, 800), text_lines=()) -> np.ndarray:
-    """Top-down live map (agent's own map frame) as an RGB image, for the video."""
+                     size=(720, 800), text_lines=(), hazards=None,
+                     classes=None) -> np.ndarray:
+    """Top-down live map (agent's own map frame) as an RGB image, for the video.
+
+    ``hazards``: hazard cells (orange squares); ``classes``: size class per trunk."""
     H, W = size
     img = np.full((H, W, 3), 45, np.uint8)
     # frame the trees and the flown path (plus a margin), not all the free space seen
@@ -169,9 +196,16 @@ def render_map_panel(grid, trunks, traj_xy, T_M_cam, plan=None, frontiers=None, 
     if plan is not None:
         cv2.polylines(img, [px(plan.path)], False, (40, 160, 70), 2, cv2.LINE_AA)
         cv2.circle(img, tuple(px(plan.goal)[0]), 6, (40, 160, 70), 2, cv2.LINE_AA)
+    if hazards is not None and len(hazards):
+        hs = max(1, int(0.1 * scale))
+        for p in px(hazards):
+            cv2.rectangle(img, tuple(p - hs), tuple(p + hs), (255, 127, 14), -1)
     r = max(2, int(0.2 * scale))
-    for p in px(trunks) if len(trunks) else []:
-        cv2.circle(img, tuple(p), r, (200, 50, 60), -1, cv2.LINE_AA)
+    for k, p in enumerate(px(trunks) if len(trunks) else []):
+        col = (200, 50, 60)
+        if classes is not None and k < len(classes):
+            col = CLASS_COLORS_RGB[classes[k]] if classes[k] >= 0 else (150, 150, 150)
+        cv2.circle(img, tuple(p), r, col, -1, cv2.LINE_AA)
     if est is not None:
         c = px(np.array(est.corners))
         cv2.polylines(img, [c], True, (180, 60, 200), 2, cv2.LINE_AA)

@@ -7,6 +7,10 @@ truth is used only to score the run afterwards.
 
     python scripts/run_explore.py --size small --seed 0 --start alley --video --out runs/explore
     python scripts/run_explore.py ... --depth gt   # perfect depth (diagnostic upper bound)
+    python scripts/run_explore.py ... --world realistic   # terrain, bushes, branches, wind...
+
+A GPU thermal guard keeps the GPU below --gpu-temp-limit (default 70 C) by throttling and
+pausing the run (see orchardscout/thermal.py).
 """
 
 from __future__ import annotations
@@ -27,7 +31,9 @@ from orchardscout.agent import Agent, AgentConfig  # noqa: E402
 from orchardscout.explore import Explorer  # noqa: E402
 from orchardscout.metrics import icp_2d, match_points, size_errors, start_alignment_2d  # noqa: E402
 from orchardscout.orchard import generate_layout, sample_start_pose  # noqa: E402
-from orchardscout.sim import OrchardSim  # noqa: E402
+from orchardscout.sim import OrchardSim, RealismConfig  # noqa: E402
+from orchardscout.thermal import add_thermal_args, guard_from_args  # noqa: E402
+from orchardscout.trees import CLASS_NAMES  # noqa: E402
 from orchardscout.viz import (  # noqa: E402
     compose_frame,
     plot_coverage,
@@ -60,6 +66,71 @@ def collision_events(hits: list[tuple[float, str]], gap: float = 0.15) -> list[d
     return events
 
 
+def gt_obstacles(layout) -> np.ndarray:
+    """True non-trunk obstacles at flight height as (x, y, radius) discs (evaluation)."""
+    out = []
+    g = layout.ground
+    for _, x, y, z, rx, ry, rz in layout.bushes:
+        if z + rz - g.height(x, y) > 0.55:
+            out.append((x, y, max(rx, ry)))
+    for _, x, y, z, r, rz in layout.branch_leaves:
+        if 0.55 - rz < z - g.height(x, y) < 1.45 + rz:
+            out.append((x, y, r))
+    for _, x0, y0, z0, x1, y1, z1, r in layout.branches:
+        for t in np.linspace(0, 1, 6):
+            x, y, z = x0 + t * (x1 - x0), y0 + t * (y1 - y0), z0 + t * (z1 - z0)
+            if 0.55 < z - g.height(x, y) < 1.45:
+                out.append((x, y, r))
+    return np.asarray(out).reshape(-1, 3)
+
+
+def hazard_scores(hz_w: np.ndarray, layout, traj_gt_xy: np.ndarray) -> dict:
+    """Mapped hazard cells near a true obstacle (precision) and true obstacles passed within
+    3 m that have a mapped hazard cell nearby (recall). Positions after the trunk-map
+    alignment, so odometry drift blurs both numbers."""
+    obs = gt_obstacles(layout)
+    tr = layout.trunks
+    out = {"hazard_cells": int(len(hz_w)), "true_obstacle_discs": int(len(obs))}
+    if len(hz_w):
+        d_obs = (np.min(np.linalg.norm(hz_w[:, None] - obs[None, :, :2], axis=2)
+                        - obs[None, :, 2], axis=1) if len(obs) else np.full(len(hz_w), np.inf))
+        d_tr = np.min(np.linalg.norm(hz_w[:, None] - tr[None, :, :2], axis=2) - tr[None, :, 2],
+                      axis=1)
+        out["hazard_cells_on_obstacles"] = float(np.mean(d_obs < 0.4))
+        out["hazard_cells_on_trunks"] = float(np.mean((d_tr < 0.4) & (d_obs >= 0.4)))
+    if len(obs):
+        passed = np.min(np.linalg.norm(obs[:, None, :2] - traj_gt_xy[None, ::5], axis=2),
+                        axis=1) < 3.0
+        out["obstacle_discs_passed"] = int(passed.sum())
+        if passed.any() and len(hz_w):
+            dd = np.min(np.linalg.norm(obs[passed, None, :2] - hz_w[None], axis=2), axis=1)
+            out["obstacle_discs_detected"] = float(np.mean(dd < obs[passed, 2] + 0.4))
+    return out
+
+
+def class_scores(trunks_w: np.ndarray, classes: np.ndarray, layout) -> dict:
+    """Tree size classes: accuracy and confusion over mapped trees matched to true trees
+    (0.6 m), and the inventory (trees per class, estimated vs true)."""
+    gt_xy = layout.trunks[:, :2]
+    out = {"inventory_true": {n: int(np.sum(layout.tree_class == i))
+                              for i, n in enumerate(CLASS_NAMES)},
+           "inventory_est": {n: int(np.sum(classes == i)) for i, n in enumerate(CLASS_NAMES)},
+           "unclassified": int(np.sum(classes < 0))}
+    if len(trunks_w) == 0:
+        return out
+    d = np.linalg.norm(trunks_w[:, None] - gt_xy[None], axis=2)
+    j = np.argmin(d, axis=1)
+    ok = (d[np.arange(len(j)), j] < 0.6) & (classes >= 0)
+    if ok.any():
+        t, e = layout.tree_class[j[ok]], classes[ok]
+        conf = np.zeros((3, 3), int)
+        np.add.at(conf, (t, e), 1)
+        out["class_accuracy"] = float(np.mean(t == e))
+        out["confusion_true_by_est"] = conf.tolist()
+        out["classified_matched"] = int(ok.sum())
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--size", default="small", choices=["small", "medium", "large", "any"])
@@ -77,25 +148,41 @@ def main() -> None:
     ap.add_argument("--no-compass", action="store_true")
     ap.add_argument("--no-lattice", action="store_true")
     ap.add_argument("--no-landmark", action="store_true", help="no landmark re-sighting")
+    ap.add_argument("--world", default="classic", choices=["classic", "realistic"],
+                    help="realistic: terrain, tree classes, bushes, low branches, wind, latency, "
+                         "camera effects, random lighting")
+    ap.add_argument("--no-effects", action="store_true",
+                    help="realistic world without flight and camera effects (diagnostic)")
+    ap.add_argument("--precision", default="fp16", choices=["fp16", "fp32"],
+                    help="depth network precision (fp16: half the GPU time and heat)")
+    ap.add_argument("--no-hazards", action="store_true", help="ignore non-trunk obstacles")
+    ap.add_argument("--fusion", default="info", choices=["info", "mean"],
+                    help="trunk landmark fusion: information form or the old weighted mean")
     ap.add_argument("--out", default="runs/explore")
+    add_thermal_args(ap)
     args = ap.parse_args()
+    guard = guard_from_args(args)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    tag = f"{args.size}_s{args.seed}_{args.start}_{args.depth}_{args.pose}{args.tag}"
+    world = "" if args.world == "classic" else "real_"
+    tag = f"{world}{args.size}_s{args.seed}_{args.start}_{args.depth}_{args.pose}{args.tag}"
 
-    layout = generate_layout(args.seed, args.size)
+    layout = generate_layout(args.seed, args.size, world=args.world)
     gt = layout.ground_truth()
-    sim = OrchardSim(layout, seed=args.seed)
+    realism = RealismConfig.on() if args.world == "realistic" and not args.no_effects else None
+    sim = OrchardSim(layout, seed=args.seed, realism=realism)
     rng = np.random.default_rng(args.seed + 100)
     sim.reset(*sample_start_pose(layout, rng, args.start))
 
     if args.depth == "net":
         from orchardscout.depth import MonoDepth
 
-        depth_fn = MonoDepth(input_size=args.input_size)
+        depth_fn = MonoDepth(input_size=args.input_size, fp16=args.precision == "fp16")
     else:
         depth_fn = lambda rgb: sim.depth_gt()  # noqa: E731  diagnostic only
     cfg = AgentConfig()
+    cfg.hazards = not args.no_hazards
+    cfg.trunk.fusion = args.fusion
     cfg.trunk.correct = not (args.no_correct or args.no_landmark)
     if args.no_correct or args.no_compass:
         cfg.trunk.compass_gain = 0.0
@@ -116,10 +203,18 @@ def main() -> None:
     distance, R, t = 0.0, None, None
     t_start = time.perf_counter()
     status = "max_steps"
+    h_start = sim.ground_height(*sim.state.pos[:2])
     for step in range(args.max_steps):
         T_W = sim.T_world_cam()
-        override = T_M_W @ T_W if (args.pose == "gt" and T_M_W is not None) else None
+        override = None
+        if args.pose == "gt" and T_M_W is not None:
+            override = T_M_W @ T_W
+            # The agent's map frame measures height from the ground under the drone (the
+            # odometry fixes height from the ground plane every frame); on uneven ground the
+            # perfect pose must follow the same convention, or hills enter the height bands.
+            override[2, 3] -= sim.ground_height(*sim.state.pos[:2]) - h_start
         rgb = sim.rgb()
+        guard.step()
         res = agent.step(rgb, override)
         if res.T_M_cam is None:  # no ground plane yet: turn slowly until one is visible
             sim.step((0.0, 0.0), 0.3)
@@ -137,9 +232,10 @@ def main() -> None:
         explorer.row_spacing = float(np.median(samples)) if len(samples) else None
         explorer.need_spacing = not agent.mapper.spacing_ready
         explorer.row_dir = agent.mapper.row_direction()
+        hazards = agent.hazards()
         v, w = explorer.command(res.T_M_cam, agent.mapper.grid,
                                 agent.mapper.trunks.provisional(explorer.cfg.relevance_min_obs),
-                                agent.mapper.trunks.provisional(3))
+                                agent.mapper.trunks.provisional(3), hazards)
 
         est = None
         if step % 25 == 0 or explorer.done:
@@ -171,13 +267,16 @@ def main() -> None:
                              f"row spacing {e.row_spacing_m:.2f} m")
             path_xy = np.array([T[:2, 3] for T in traj_est])
             panel = render_map_panel(agent.mapper.grid, trunks, path_xy, res.T_M_cam,
-                                     explorer.plan, explorer.last_frontiers, e, text_lines=lines)
+                                     explorer.plan, explorer.last_frontiers, e, text_lines=lines,
+                                     hazards=hazards, classes=agent.tree_classes())
             frame = compose_frame(rgb, res.frame.depth, panel,
                                   caption="map: agent's own estimate (no ground truth)")
             writer.write(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))
         if explorer.done:
             status = explorer.status
             break
+        if sim.drop_frame():  # the camera drops a frame: the drone flies on unseen
+            sim.step(v, w)
         hit = sim.step(v, w)
         if hit.collided and args.debug:
             p_m = res.T_M_cam[:2, 3]
@@ -195,11 +294,22 @@ def main() -> None:
     p_est = to_world(traj_est[:, :2, 3])
     err = np.linalg.norm(p_est - traj_gt[:, :2, 3], axis=1)
     trunks_w = to_world(agent.mapper.trunks.confirmed())
+    hz_m = agent.hazards()
+    hz_w = to_world(hz_m) if len(hz_m) else np.zeros((0, 2))
+    classes = agent.tree_classes()
     est = agent.estimate()
     icp = None
+    trunks_icp, hz_icp = trunks_w, hz_w
     if len(trunks_w) >= 3:
         Ri, ti = icp_2d(trunks_w, layout.trunks[:, :2])
-        icp = match_points(trunks_w @ Ri.T + ti, layout.trunks[:, :2], 0.5)
+        trunks_icp = trunks_w @ Ri.T + ti
+        hz_icp = hz_w @ Ri.T + ti if len(hz_w) else hz_w
+        icp = match_points(trunks_icp, layout.trunks[:, :2], 0.5)
+    events = collision_events(sim.collisions)
+    by_type: dict[str, int] = {}
+    for e in events:
+        kind = "".join(ch for ch in e["with"] if ch.isalpha())
+        by_type[kind] = by_type.get(kind, 0) + 1
     result = {
         "orchard": gt,
         "start": args.start,
@@ -212,7 +322,20 @@ def main() -> None:
         "distance_m": distance,
         "coverage": hist[-1]["coverage"] if hist else 0.0,
         "collisions": len(sim.collisions),  # simulation steps in contact
-        "collision_events": collision_events(sim.collisions),
+        "collision_events": events,
+        "collision_events_by_type": by_type,
+        "world": args.world,
+        "effects": realism is not None,
+        "precision": args.precision if args.depth == "net" else None,
+        "fusion": args.fusion,
+        "weather": None if realism is None else {
+            "wind_mps": round(float(np.linalg.norm(sim.wind)), 2),
+            "overcast": sim.render_cfg.overcast},
+        "trees": class_scores(trunks_icp, classes, layout),
+        "hazards": None if args.no_hazards else hazard_scores(hz_icp, layout,
+                                                               traj_gt[:, :2, 3]),
+        "hazard_stops": explorer.n_hazard_stops,
+        **guard.stats.to_dict(),
         "vo_final_xy_error_m": float(err[-1]),
         "vo_drift_pct": float(100 * err[-1] / max(distance, 1e-9)),
         "trunks_start_aligned": match_points(trunks_w, layout.trunks[:, :2], 0.5),
@@ -238,7 +361,9 @@ def main() -> None:
                 f"true {gt['n_rows']} rows, {gt['length_m']:.1f} x {gt['width_m']:.1f} m"
                 if est else "no estimate"))
     plot_map(agent.mapper.grid, trunks_w, layout.trunks, traj_gt[:, :2, 3], p_est, corners_w,
-             out / f"explore_{tag}_map.png", title=title, transform=(R, t))
+             out / f"explore_{tag}_map.png", title=title, transform=(R, t), hazards_w=hz_w,
+             gt_obstacles=gt_obstacles(layout) if args.world == "realistic" else None,
+             trunk_classes=classes)
     plot_size_convergence(hist, gt, out / f"explore_{tag}_size.png")
     plot_coverage(hist, out / f"explore_{tag}_coverage.png")
     sim.close()
