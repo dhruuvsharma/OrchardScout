@@ -209,3 +209,19 @@ Not seen yet; risks for [[real-video-test]]:
   could use); a real drone needs to keep away from fences and trellis rows, or a sensor
   that sees wires.
 
+## Posts mapped as trees
+
+- Seen in: [[farm-world-trunks-and-odometry]]: all false trunk detections with perfect depth
+  were trellis posts; posts 0.8 m beyond the last trees also lengthen the rows.
+- Status: open. Candidate rule: a trunk has foliage or branches above its canopy base, a
+  post has none (the 3-D map has that information) and is perfectly uniform.
+
+## Ruts bias the ground plane scale
+
+- Seen in: [[farm-world-trunks-and-odometry]]: ~3 % depth stretch with perfect depth.
+- Cause: the altitude hold keeps 1 m over the ground straight below (often a 2-6 cm rut in
+  an alley), while the scale assumes 1 m over the plane fitted to the ground ahead. A real
+  rangefinder over grass, ruts or berms does the same.
+- Status: open. Possible fix: average the rangefinder against the fitted plane over many
+  frames instead of trusting the nominal height frame by frame.
+

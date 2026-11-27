@@ -76,7 +76,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--size", default="small", choices=["small", "medium", "large", "any"])
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--world", default="realistic", choices=["classic", "realistic"])
+    ap.add_argument("--world", default="realistic", choices=["classic", "realistic", "farm"])
     ap.add_argument("--alleys", type=int, default=2)
     ap.add_argument("--every", type=int, default=3, help="evaluate every n-th frame")
     ap.add_argument("--depth", default="net", choices=["net", "gt"])
@@ -91,7 +91,7 @@ def main() -> None:
     guard = guard_from_args(args)
 
     layout = generate_layout(args.seed, args.size, world=args.world)
-    realism = RealismConfig.on() if args.world == "realistic" else None
+    realism = RealismConfig.on() if args.world != "classic" else None
     sim = OrchardSim(layout, seed=args.seed, realism=realism)
     first = max(0, layout.n_rows // 2 - 1)
     route = lawnmower_route(layout, start_alley=first, n_alleys=args.alleys)
@@ -152,7 +152,19 @@ def main() -> None:
             dets = dets[~green]
         for dd in dets:
             counts["detections"] += 1
-            counts["false_detections"] += int(np.min(np.linalg.norm(gt_xy - dd, axis=1)) > 0.6)
+            false = np.min(np.linalg.norm(gt_xy - dd, axis=1)) > 0.6
+            counts["false_detections"] += int(false)
+            if false and layout.world == "farm":  # what was it? (nearest solid, evaluation)
+                from orchardscout.scene import SEM_CLASSES
+
+                g = layout.ground.height(*dd)
+                hit = None
+                for r in (0.1, 0.3, 0.6):
+                    hit = layout.scene.solids.hit(np.array([dd[0], dd[1], g + 0.8]), r)
+                    if hit:
+                        break
+                key = "false_" + (SEM_CLASSES[hit[0]] if hit else "nothing")
+                counts[key] = counts.get(key, 0) + 1
         meas = measure_trunks(frame.gray, frame.depth, sim.K, T, dets, stats=reasons)
         for k in range(len(dets)):
             dist = np.linalg.norm(gt_xy - dets[k], axis=1)

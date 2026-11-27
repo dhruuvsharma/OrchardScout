@@ -289,6 +289,16 @@
    "text": "- Date: 2026-11-27. Decision: the farm world is a third world; `classic` and `realistic`\n  are unchanged.\n- Why: their results (README) stay reproducible; the farm world can change while it is\n  developed."
   },
   {
+   "id": "farm-world-trunks-and-odometry",
+   "kind": "experiment",
+   "title": "Farm world trunks and odometry",
+   "file": "docs/knowledge/experiments.md",
+   "line": 260,
+   "anchor": "farm-world-trunks-and-odometry",
+   "summary": "Date: 2026-11-27. Commits 691f7b7 / 9678571. `run_explore.py --world farm --size small --seed 0` (in process, no link) and `eval_trunks.py --world farm --size small --seed 0 --depth gt` ([[script:eva…",
+   "text": "- Date: 2026-11-27. Commits 691f7b7 / 9678571. `run_explore.py --world farm --size small\n  --seed 0` (in process, no link) and `eval_trunks.py --world farm --size small --seed 0\n  --depth gt` ([[script:eval_trunks]]).\n- In process, camera only, small #0: explored, rows 6/6, length +27.7 %, width +5.3 %,\n  137 m, no contact; odometry drift 2.9 % of distance (final error 4.0 m); trunk map\n  precision 0.27 / recall 0.33 (115 mapped, 95 true; 0.33 / 0.40 after ICP); size class\n  right for 65 % of the classified trees. Same order of error as over the link\n  ([[networked-flights-v1]]): the farm world, not the video link, is what costs accuracy.\n- Trunk detection with perfect depth (scripted, 177 frames): 752 detections, 122 false\n  (16 %), every one a trellis post in a tree row (the orchard has trellis). Diameter error\n  6 %, size class right 92 %. Detections sit 8-13 cm too far along the viewing ray, growing\n  with range (~3 %): the ground-plane scale stretches depth when the drone, holding 1 m over\n  the ground straight below, is over a wheel rut while the plane is fitted to the ground\n  ahead ([[ruts-bias-the-ground-plane-scale]]).\n- Conclusion: posts must be told from trees (no crown above, uniform, taller) and the\n  odometry needs work on this world (thin trunks, lumpy crowns with gaps, clutter)."
+  },
+  {
    "id": "filter-evaluation",
    "kind": "experiment",
    "title": "Filter evaluation",
@@ -863,6 +873,16 @@
    "text": "- Seen in: the first realistic perfect-sensing run: 680 hazard cells, only 18 % on real\n  obstacles.\n- Cause: `--pose gt` gave absolute heights; on hills the ground rose into the hazard band.\n  The agent's own odometry measures height from the local ground plane every frame.\n- Status: fixed in 60ba0d4: the perfect pose subtracts the ground height under the drone.\n- Second cause (realism_v2 medium #0 perfect sensing: stopped \"unreachable\" at 68 %\n  coverage inside ~1300 false hazard cells): the perfect pose also kept the tilt of the\n  agent's first frame (levelled on the ground plane under the start). Across a medium\n  orchard on a hillside that became ~1 m of height error: trunks left the detection band\n  (a replay found detections in 9 of 111 frames near one tree line) while the hazard grid\n  marked them, and the ground filled the hazard band where the error had the other sign.\n  Fixed in a7d2706: level perfect-pose frame (heading and position only). The camera-only\n  agent is not affected: odometry re-levels on the local ground every frame."
   },
   {
+   "id": "posts-mapped-as-trees",
+   "kind": "failure",
+   "title": "Posts mapped as trees",
+   "file": "docs/knowledge/failures.md",
+   "line": 212,
+   "anchor": "posts-mapped-as-trees",
+   "summary": "Seen in: [[farm-world-trunks-and-odometry]]: all false trunk detections with perfect depth were trellis posts; posts 0.8 m beyond the last trees also lengthen the rows.",
+   "text": "- Seen in: [[farm-world-trunks-and-odometry]]: all false trunk detections with perfect depth\n  were trellis posts; posts 0.8 m beyond the last trees also lengthen the rows.\n- Status: open. Candidate rule: a trunk has foliage or branches above its canopy base, a\n  post has none (the 3-D map has that information) and is perfectly uniform."
+  },
+  {
    "id": "range-weighted-mean-trunk-fusion-by-default",
    "kind": "decision",
    "title": "Range weighted mean trunk fusion by default",
@@ -1001,6 +1021,16 @@
    "anchor": "rule-based-labels-before-a-learned-segmentation",
    "summary": "Date: 2026-11-27. Decision: classes for the voxels come from simple rules over the image filters ([[image-filters]]), not a network.",
    "text": "- Date: 2026-11-27. Decision: classes for the voxels come from simple rules over the image\n  filters ([[image-filters]]), not a network.\n- Why: no labelled orchard footage; rules carry over to any camera and can be measured\n  against the simulator's per-pixel truth. SAM 3 / EfficientSAM3 (text-prompted\n  segmentation, 2025-26) are the candidates to label real footage or distil a small model.\n- Revisit when: real labelled frames exist, or trunk IoU must exceed what rules give."
+  },
+  {
+   "id": "ruts-bias-the-ground-plane-scale",
+   "kind": "failure",
+   "title": "Ruts bias the ground plane scale",
+   "file": "docs/knowledge/failures.md",
+   "line": 219,
+   "anchor": "ruts-bias-the-ground-plane-scale",
+   "summary": "Seen in: [[farm-world-trunks-and-odometry]]: ~3 % depth stretch with perfect depth.",
+   "text": "- Seen in: [[farm-world-trunks-and-odometry]]: ~3 % depth stretch with perfect depth.\n- Cause: the altitude hold keeps 1 m over the ground straight below (often a 2-6 cm rut in\n  an alley), while the scale assumes 1 m over the plane fitted to the ground ahead. A real\n  rangefinder over grass, ruts or berms does the same.\n- Status: open. Possible fix: average the rangefinder against the fitted plane over many\n  frames instead of trusting the nominal height frame by frame."
   },
   {
    "id": "safety-layer-and-stall-watchdog",
@@ -2222,6 +2252,21 @@
    "kind": "link"
   },
   {
+   "src": "farm-world-trunks-and-odometry",
+   "dst": "networked-flights-v1",
+   "kind": "link"
+  },
+  {
+   "src": "farm-world-trunks-and-odometry",
+   "dst": "ruts-bias-the-ground-plane-scale",
+   "kind": "link"
+  },
+  {
+   "src": "farm-world-trunks-and-odometry",
+   "dst": "script:eval_trunks",
+   "kind": "link"
+  },
+  {
    "src": "filter-evaluation",
    "dst": "image-filters",
    "kind": "link"
@@ -2682,6 +2727,11 @@
    "kind": "imports"
   },
   {
+   "src": "posts-mapped-as-trees",
+   "dst": "farm-world-trunks-and-odometry",
+   "kind": "link"
+  },
+  {
    "src": "range-weighted-mean-trunk-fusion-by-default",
    "dst": "information-form-trunk-fusion",
    "kind": "link"
@@ -2799,6 +2849,11 @@
   {
    "src": "rule-based-labels-before-a-learned-segmentation",
    "dst": "image-filters",
+   "kind": "link"
+  },
+  {
+   "src": "ruts-bias-the-ground-plane-scale",
+   "dst": "farm-world-trunks-and-odometry",
    "kind": "link"
   },
   {
@@ -3024,6 +3079,11 @@
   {
    "src": "script:eval_trunks",
    "dst": "perception",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_trunks",
+   "dst": "scene",
    "kind": "imports"
   },
   {

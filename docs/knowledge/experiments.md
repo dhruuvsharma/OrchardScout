@@ -257,3 +257,22 @@ medium 8 and up, large 4 and up. Update this list after every round. See
   their fences, sheds and hedges, so it flies further. In-process runs separate the link's
   share (compression) from the world's.
 
+## Farm world trunks and odometry
+
+- Date: 2026-11-27. Commits 691f7b7 / 9678571. `run_explore.py --world farm --size small
+  --seed 0` (in process, no link) and `eval_trunks.py --world farm --size small --seed 0
+  --depth gt` ([[script:eval_trunks]]).
+- In process, camera only, small #0: explored, rows 6/6, length +27.7 %, width +5.3 %,
+  137 m, no contact; odometry drift 2.9 % of distance (final error 4.0 m); trunk map
+  precision 0.27 / recall 0.33 (115 mapped, 95 true; 0.33 / 0.40 after ICP); size class
+  right for 65 % of the classified trees. Same order of error as over the link
+  ([[networked-flights-v1]]): the farm world, not the video link, is what costs accuracy.
+- Trunk detection with perfect depth (scripted, 177 frames): 752 detections, 122 false
+  (16 %), every one a trellis post in a tree row (the orchard has trellis). Diameter error
+  6 %, size class right 92 %. Detections sit 8-13 cm too far along the viewing ray, growing
+  with range (~3 %): the ground-plane scale stretches depth when the drone, holding 1 m over
+  the ground straight below, is over a wheel rut while the plane is fitted to the ground
+  ahead ([[ruts-bias-the-ground-plane-scale]]).
+- Conclusion: posts must be told from trees (no crown above, uniform, taller) and the
+  odometry needs work on this world (thin trunks, lumpy crowns with gaps, clutter).
+
