@@ -209,7 +209,8 @@ and on round 3, worse on the small and medium ones. Both versions miss for the s
 reasons (row spacing measured short in wide alleys; odometry drift near the edges of long
 flights), and on small #3, medium #3 and medium #7 they made the same mistake. Each orchard
 was flown once and camera-only runs are not repeatable, so a difference of a few orchards is
-within run-to-run variation. The numbers in this README stay those of the frozen code;
+within run-to-run variation. The numbers in this README stay those of the frozen code
+(commit `4848b17`; `main` has since moved on to `explorer-v2` and the realistic world);
 development continues from `explorer-v2`, which removes the exploration failures with the
 same row-count accuracy. What the comparison shows is where the limit now is: camera-only
 row counting is held back by drift and depth, not by the explorer.
@@ -286,7 +287,7 @@ Held-out round 3:
 ## Realistic world (development)
 
 Everything above is the classic world: flat ground, one tree size per orchard, nothing but
-trees. The branch `realism` adds a second world with what a real orchard flight has, and
+trees. The realistic world (developed on branch `realism`) adds what a real orchard flight has, and
 the agent got new filters to cope with it. These are development results (orchards used
 while building it), not a held-out round, and the classic world and the numbers above are
 unchanged.

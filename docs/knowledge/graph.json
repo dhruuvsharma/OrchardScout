@@ -230,7 +230,7 @@
    "kind": "status",
    "title": "GPU rules on this PC",
    "file": "docs/knowledge/STATUS.md",
-   "line": 36,
+   "line": 34,
    "anchor": "gpu-rules-on-this-pc",
    "summary": "At most two camera runs at once. Keep `tools/gpu_watchdog.py --match run_explore --pause-at 65 --resume-at 58` running during batches; stop it only via the stop file (`runs/gpu_watchdog.stop`), never…",
    "text": "- At most two camera runs at once. Keep `tools/gpu_watchdog.py --match run_explore\n  --pause-at 65 --resume-at 58` running during batches; stop it only via the stop file\n  (`runs/gpu_watchdog.stop`), never by killing it while runs are suspended."
@@ -260,7 +260,7 @@
    "kind": "status",
    "title": "Hardware plan",
    "file": "docs/knowledge/STATUS.md",
-   "line": 49,
+   "line": 47,
    "anchor": "hardware-plan",
    "summary": "A drone under 250 g first (Tello-type, or Crazyflie 2.1 + AI-deck); in Japan 100 g and up must be registered. Needs a forward camera, known flight height, offboard compute at first.",
    "text": "- A drone under 250 g first (Tello-type, or Crazyflie 2.1 + AI-deck); in Japan 100 g and up\n  must be registered. Needs a forward camera, known flight height, offboard compute at first."
@@ -482,7 +482,7 @@
    "kind": "status",
    "title": "Next steps (unchanged)",
    "file": "docs/knowledge/STATUS.md",
-   "line": 31,
+   "line": 29,
    "anchor": "next-steps-unchanged",
    "summary": "Real phone video test ([[real-video-test]]); loop closure against [[edge-drift-on-long-flights]]; short spacing in wide alleys; a small drone ([[hardware-plan]]).",
    "text": "- Real phone video test ([[real-video-test]]); loop closure against\n  [[edge-drift-on-long-flights]]; short spacing in wide alleys; a small drone ([[hardware-plan]])."
@@ -504,8 +504,8 @@
    "file": "docs/knowledge/STATUS.md",
    "line": 6,
    "anchor": "now",
-   "summary": "`main` (4848b17) holds the frozen reference code and the README results (classic world). See [[final-totals]] and [[frozen-code-is-the-reported-reference]].",
-   "text": "- `main` (4848b17) holds the frozen reference code and the README results (classic world).\n  See [[final-totals]] and [[frozen-code-is-the-reported-reference]].\n- Branch `realism` (main + explorer-v2 + realism work) is the development line, pushed to\n  `origin/realism` on 2026-11-27 together with this knowledge base, `tools/kb.py` and CLAUDE.md:\n  realistic world ([[realistic-world]]), tree size classes ([[tree-size-classes]]), hazard\n  grid ([[hazard-grid]]), bump detection ([[bump-detection]]), overcast sky mask, GPU thermal\n  guard + `tools/gpu_watchdog.py` ([[gpu-thermal-guard]]), fp16 depth default. README has a\n  \"Realistic world (development)\" section with the results.\n- Realistic world, camera only: rows exact in 8 of 9 runs (small #0-#2, small #0 overcast,\n  medium #0; the miss was the near-tree-cost variant); perfect sensing rows exact on small\n  #0-#2 and medium #0 ([[realism-v2]], [[realism-v3]])."
+   "summary": "Commit 4848b17 is the frozen reference code for the classic-world README results ([[final-totals]], [[frozen-code-is-the-reported-reference]]). `main` = explorer-v2 + realism work (merged and pushed…",
+   "text": "- Commit 4848b17 is the frozen reference code for the classic-world README results\n  ([[final-totals]], [[frozen-code-is-the-reported-reference]]). `main` = explorer-v2 +\n  realism work (merged and pushed 2026-11-27, with this knowledge base and CLAUDE.md):\n  realistic world ([[realistic-world]]), tree size classes ([[tree-size-classes]]), hazard\n  grid ([[hazard-grid]]), bump detection ([[bump-detection]]), overcast sky mask, GPU thermal\n  guard + `tools/gpu_watchdog.py` ([[gpu-thermal-guard]]), fp16 depth default. README has a\n  \"Realistic world (development)\" section with the results.\n- Realistic world, camera only: rows exact in 8 of 9 runs (small #0-#2, small #0 overcast,\n  medium #0; the miss was the near-tree-cost variant); perfect sensing rows exact on small\n  #0-#2 and medium #0 ([[realism-v2]], [[realism-v3]])."
   },
   {
    "id": "obstacles-only-from-trunk-clusters",
@@ -532,10 +532,10 @@
    "kind": "status",
    "title": "Open problems (in order)",
    "file": "docs/knowledge/STATUS.md",
-   "line": 20,
+   "line": 19,
    "anchor": "open-problems-in-order",
    "summary": "Obstacles from monocular depth: only 7-59 % of bushes and branches seen within 4 m get marked (perfect depth 95-100 %); brief branch touches remain even with bump detection ([[low-branch-contacts]]).…",
-   "text": "1. Obstacles from monocular depth: only 7-59 % of bushes and branches seen within 4 m get\n   marked (perfect depth 95-100 %); brief branch touches remain even with bump detection\n   ([[low-branch-contacts]]). Next: looming / time-to-contact from optical flow, a learned\n   obstacle segmentation, or plan a forward rangefinder for the real drone.\n2. Only 60-75 % of mapped trees get a size class (two close diameter measurements needed).\n3. Evaluate on more realistic orchards (medium #1-#7, a large one) before any held-out round;\n   fresh realistic held-out seeds follow the registry (small 9+, medium 8+, large 4+).\n4. Decide whether to merge `realism` into `main` or keep it a branch."
+   "text": "1. Obstacles from monocular depth: only 7-59 % of bushes and branches seen within 4 m get\n   marked (perfect depth 95-100 %); brief branch touches remain even with bump detection\n   ([[low-branch-contacts]]). Next: looming / time-to-contact from optical flow, a learned\n   obstacle segmentation, or plan a forward rangefinder for the real drone.\n2. Only 60-75 % of mapped trees get a size class (two close diameter measurements needed).\n3. Evaluate on more realistic orchards (medium #1-#7, a large one) before any held-out round;\n   fresh realistic held-out seeds follow the registry (small 9+, medium 8+, large 4+)."
   },
   {
    "id": "orchard",
@@ -609,7 +609,7 @@
    "kind": "status",
    "title": "Real video test",
    "file": "docs/knowledge/STATUS.md",
-   "line": 42,
+   "line": 40,
    "anchor": "real-video-test",
    "summary": "Phone 1x lens, landscape 1080p30, stabilisation off, focus/exposure locked, about 1 m high, tilted so the bottom tenth is ground; walk an alley and return to a marked start (loop gap = drift); pace a…",
    "text": "- Phone 1x lens, landscape 1080p30, stabilisation off, focus/exposure locked, about 1 m high,\n  tilted so the bottom tenth is ground; walk an alley and return to a marked start (loop gap\n  = drift); pace a few tree spacings; film a checkerboard ~20 s for calibration. To build:\n  `calibrate_camera.py`, `run_video.py`. Risks: [[expected-on-real-footage]]."
