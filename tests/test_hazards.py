@@ -21,14 +21,21 @@ def camera(x=0.0, y=0.0, yaw=0.0, pitch_deg=5.0, height=1.0) -> np.ndarray:
     return geo.make_T(R, np.array([x, y, height]))
 
 
-def render(T: np.ndarray, boxes=()) -> tuple[np.ndarray, np.ndarray]:
-    """Planar depth and sky mask for flat ground plus axis-aligned boxes (lo, hi corners)."""
+def render(T: np.ndarray, boxes=(), slope: float = 0.0,
+           x0: float = 1.5) -> tuple[np.ndarray, np.ndarray]:
+    """Planar depth and sky mask for ground plus axis-aligned boxes (lo, hi corners). The
+    ground is flat up to x = ``x0`` and rises with ``slope`` (dz/dx) beyond it."""
     u, v = np.meshgrid(np.arange(W), np.arange(H))
     rays = np.stack([(u - K[0, 2]) / K[0, 0], (v - K[1, 2]) / K[1, 1], np.ones(u.shape)], -1)
     d = rays @ T[:3, :3].T  # map-frame direction per unit planar depth
     o = T[:3, 3]
     with np.errstate(divide="ignore", invalid="ignore"):
         t = np.where(d[..., 2] < -1e-9, -o[2] / d[..., 2], np.inf)
+        t = np.where(o[0] + t * d[..., 0] < x0, t, np.inf)  # flat part
+        if slope:
+            ts = (slope * (o[0] - x0) - o[2]) / (d[..., 2] - slope * d[..., 0])
+            ok = (ts > 0) & (o[0] + ts * d[..., 0] >= x0)
+            t = np.where(ok & (ts < t), ts, t)
     t = np.where(t * np.linalg.norm(d[..., :2], axis=-1) > 200, np.inf, t)
     for lo, hi in boxes:
         lo, hi = np.asarray(lo, float), np.asarray(hi, float)
@@ -117,3 +124,21 @@ def test_points_near_trunk_detections_are_left_to_the_trunk_map():
     for _ in range(3):
         g.update(depth, sky, K, T, trunks_xy=np.array([[3.0, 0.0]]))
     assert len(g.hazards()) == 0
+
+
+def test_rising_ground_is_not_a_hazard_but_a_bush_on_it_is():
+    """Ground rising 15 % from 1.5 m (0.4 m higher at 4 m): the altitude hold climbs with it,
+    so it is not an obstacle; a 1 m bush standing on the slope still is."""
+    g = make()
+    for k in range(4):
+        T = camera(x=0.1 * k)
+        depth, sky = render(T, slope=0.15)
+        g.update(depth, sky, K, T)
+    assert len(g.hazards()) == 0
+    z = 0.15 * (3.0 - 1.5)
+    bush = ((2.8, -0.3, z), (3.2, 0.3, z + 1.0))
+    for _ in range(5):  # the place was seen clear 4 times before the bush "appeared"
+        depth, sky = render(T, [bush], slope=0.15)
+        g.update(depth, sky, K, T)
+    hz = g.hazards()
+    assert len(hz) > 0 and near(hz, *bush).all()

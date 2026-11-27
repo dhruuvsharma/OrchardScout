@@ -33,6 +33,7 @@ class AgentConfig:
     ground_snap: bool = False
     tree_size: bool = True  # measure trunk diameters in the image (size classes)
     hazards: bool = True  # bushes, branches and other non-trunk obstacles
+    colour_check: bool = True  # green clusters are bushes, not trunks
 
 
 @dataclass
@@ -83,7 +84,8 @@ class Agent:
         C = self.mapper.update(frame.depth, frame.map_mask, pose,
                                correct=T_override is None,
                                gray=frame.gray if self.cfg.tree_size else None,
-                               sky=frame.sky if self.cfg.hazards else None)
+                               sky=frame.sky if self.cfg.hazards else None,
+                               rgb=frame.rgb if self.cfg.colour_check else None)
         if T_override is None and not np.allclose(C, np.eye(4)):
             self.vo.apply_correction(C)  # landmark-based drift correction
             self.T_M_cam = self.vo.T_M_cam.copy()

@@ -30,7 +30,7 @@ from orchardscout.perception import Perception  # noqa: E402
 from orchardscout.sim import OrchardSim, RealismConfig  # noqa: E402
 from orchardscout.thermal import add_thermal_args, guard_from_args  # noqa: E402
 from orchardscout.trees import classify_diameter  # noqa: E402
-from orchardscout.trunk_vision import measure_trunks  # noqa: E402
+from orchardscout.trunk_vision import greenness, measure_trunks  # noqa: E402
 
 
 def summarize(rows: list[dict]) -> dict:
@@ -82,6 +82,7 @@ def main() -> None:
     ap.add_argument("--depth", default="net", choices=["net", "gt"])
     ap.add_argument("--fp16", action="store_true")
     ap.add_argument("--max-steps", type=int, default=3000)
+    ap.add_argument("--no-colour", action="store_true", help="no green-cluster rejection")
     ap.add_argument("--out", default="runs/trunks")
     add_thermal_args(ap)
     args = ap.parse_args()
@@ -111,6 +112,9 @@ def main() -> None:
     gt_xy, gt_d = layout.trunks[:, :2], 2 * layout.trunks[:, 2]
     rows: list[dict] = []
     reasons: dict = {}
+    counts = {"detections": 0, "false_detections": 0, "green_rejected_true": 0,
+              "green_rejected_false": 0}
+    tc = TrunkMap().cfg
     stuck = 0
     for step in range(args.max_steps):
         x, y, _ = sim.state.pos
@@ -140,6 +144,15 @@ def main() -> None:
         band = (Ptm[:, 2] > mc.obstacle_min_z) & (Ptm[:, 2] < mc.obstacle_max_z)
         cam_xy = T[:2, 3]
         dets = tm.detect(Ptm[band], mc.trunk_voxel, cam_xy)
+        if not args.no_colour and len(dets):
+            green = np.nan_to_num(greenness(rgb, sim.K, T, dets), nan=0.0) > tc.max_green
+            for gd in dets[green]:  # rejected for colour: a real trunk or not?
+                real = np.min(np.linalg.norm(gt_xy - gd, axis=1)) <= 0.6
+                counts["green_rejected_true" if real else "green_rejected_false"] += 1
+            dets = dets[~green]
+        for dd in dets:
+            counts["detections"] += 1
+            counts["false_detections"] += int(np.min(np.linalg.norm(gt_xy - dd, axis=1)) > 0.6)
         meas = measure_trunks(frame.gray, frame.depth, sim.K, T, dets, stats=reasons)
         for k in range(len(dets)):
             dist = np.linalg.norm(gt_xy - dets[k], axis=1)
@@ -166,7 +179,7 @@ def main() -> None:
             print(f"step {step}: {len(rows)} matched detections", flush=True)
     summary = {"world": args.world, "size": args.size, "seed": args.seed, "depth": args.depth,
                "fp16": args.fp16, "n_frames": step // args.every, "by_range": summarize(rows),
-               "not_refined": reasons,
+               "not_refined": reasons, "counts": counts,
                **guard.stats.to_dict()}
     print(json.dumps(summary, indent=1))
     tag = f"{args.world}_{args.size}_s{args.seed}_{args.depth}{'_fp16' if args.fp16 else ''}"

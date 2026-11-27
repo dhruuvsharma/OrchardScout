@@ -84,10 +84,24 @@ def gt_obstacles(layout) -> np.ndarray:
     return np.asarray(out).reshape(-1, 3)
 
 
-def hazard_scores(hz_w: np.ndarray, layout, traj_gt_xy: np.ndarray) -> dict:
-    """Mapped hazard cells near a true obstacle (precision) and true obstacles passed within
-    3 m that have a mapped hazard cell nearby (recall). Positions after the trunk-map
-    alignment, so odometry drift blurs both numbers."""
+def in_view(obs: np.ndarray, T_W_cam: np.ndarray, max_range: float = 4.0,
+            half_fov: float = 0.75) -> np.ndarray:
+    """True obstacle discs within ``max_range`` and the horizontal field of view of the
+    camera (occlusion ignored)."""
+    if len(obs) == 0:
+        return np.zeros(0, bool)
+    d = obs[:, :2] - T_W_cam[:2, 3]
+    f = T_W_cam[:2, 2] / (np.linalg.norm(T_W_cam[:2, 2]) + 1e-9)
+    ang = np.arctan2(f[0] * d[:, 1] - f[1] * d[:, 0], d @ f)
+    return (np.linalg.norm(d, axis=1) - obs[:, 2] < max_range) & (np.abs(ang) < half_fov)
+
+
+def hazard_scores(hz_w: np.ndarray, layout, traj_gt_xy: np.ndarray,
+                  frames_in_view: np.ndarray | None = None) -> dict:
+    """Mapped hazard cells near a true obstacle (precision); true obstacles passed within
+    3 m, and those in view within 4 m for at least 10 frames, that have a mapped hazard
+    cell nearby (recall). Positions after the trunk-map alignment, so odometry drift blurs
+    these numbers."""
     obs = gt_obstacles(layout)
     tr = layout.trunks
     out = {"hazard_cells": int(len(hz_w)), "true_obstacle_discs": int(len(obs))}
@@ -105,6 +119,12 @@ def hazard_scores(hz_w: np.ndarray, layout, traj_gt_xy: np.ndarray) -> dict:
         if passed.any() and len(hz_w):
             dd = np.min(np.linalg.norm(obs[passed, None, :2] - hz_w[None], axis=2), axis=1)
             out["obstacle_discs_detected"] = float(np.mean(dd < obs[passed, 2] + 0.4))
+        if frames_in_view is not None:
+            seen = frames_in_view >= 10
+            out["obstacle_discs_seen"] = int(seen.sum())
+            if seen.any() and len(hz_w):
+                dd = np.min(np.linalg.norm(obs[seen, None, :2] - hz_w[None], axis=2), axis=1)
+                out["seen_discs_detected"] = float(np.mean(dd < obs[seen, 2] + 0.4))
     return out
 
 
@@ -204,6 +224,8 @@ def main() -> None:
     t_start = time.perf_counter()
     status = "max_steps"
     h_start = sim.ground_height(*sim.state.pos[:2])
+    obs_gt = gt_obstacles(layout)
+    obs_frames = np.zeros(len(obs_gt), np.int64)  # frames each obstacle was in view (eval)
     for step in range(args.max_steps):
         T_W = sim.T_world_cam()
         override = None
@@ -214,6 +236,7 @@ def main() -> None:
             # perfect pose must follow the same convention, or hills enter the height bands.
             override[2, 3] -= sim.ground_height(*sim.state.pos[:2]) - h_start
         rgb = sim.rgb()
+        obs_frames += in_view(obs_gt, T_W)
         guard.step()
         res = agent.step(rgb, override)
         if res.T_M_cam is None:  # no ground plane yet: turn slowly until one is visible
@@ -333,7 +356,7 @@ def main() -> None:
             "overcast": sim.render_cfg.overcast},
         "trees": class_scores(trunks_icp, classes, layout),
         "hazards": None if args.no_hazards else hazard_scores(hz_icp, layout,
-                                                               traj_gt[:, :2, 3]),
+                                                               traj_gt[:, :2, 3], obs_frames),
         "hazard_stops": explorer.n_hazard_stops,
         **guard.stats.to_dict(),
         "vo_final_xy_error_m": float(err[-1]),

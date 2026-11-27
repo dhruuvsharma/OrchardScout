@@ -91,7 +91,9 @@ def row_of(path: Path) -> dict:
         "contacts": contacts,
         "classes": (f"{100 * tr['class_accuracy']:.0f} %" if "class_accuracy" in tr else "-"),
         "classified": f"{n_cls} / {n_all}" if n_all else "-",
-        "hazard_recall": (f"{100 * hz['obstacle_discs_detected']:.0f} %"
+        "hazard_recall": (f"{100 * hz['seen_discs_detected']:.0f} %"
+                          if "seen_discs_detected" in hz else
+                          f"{100 * hz['obstacle_discs_detected']:.0f} % (passed)"
                           if "obstacle_discs_detected" in hz else "-"),
         "hazard_precision": (f"{100 * hz['hazard_cells_on_obstacles']:.0f} %"
                              if "hazard_cells_on_obstacles" in hz else "-"),

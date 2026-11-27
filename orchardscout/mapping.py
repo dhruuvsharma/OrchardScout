@@ -26,7 +26,7 @@ from scipy.spatial import cKDTree
 
 from . import geometry as geo
 from .hazards import HazardConfig, HazardGrid
-from .trunk_vision import TrunkVisionConfig, measure_trunks
+from .trunk_vision import TrunkVisionConfig, greenness, measure_trunks
 
 
 @dataclass
@@ -145,6 +145,14 @@ class TrunkConfig:
     cluster_eps: float = 0.3  # m
     min_points: int = 12
     max_extent: float = 0.9  # m; wider clusters are not single trunks
+    # Visible width across the viewing ray: trunks are at most ~0.36 m; bushes (0.4-1 m)
+    # passed the compact-column test and were mapped as trees (extra rows, short spacing,
+    # rows lengthened by bushes in the headland).
+    max_width: float = 0.5  # m
+    # Colour: bark is grey-brown, foliage green. Clusters whose pixels are green (median
+    # normalised excess green (2G - R - B) / (R + G + B) above this) are bushes or leaves
+    # and go to the hazard grid instead of the trunk map. Bark ~0, leaves and grass ~0.5+.
+    max_green: float = 0.2
     min_height_span: float = 0.5  # m; a trunk is a vertical column of points
     gate: float = 0.6  # m, association distance to an existing landmark (along rows)
     # Across the rows (once their direction is known) the gate is wider: rows are >= 3 m
@@ -203,8 +211,8 @@ class TrunkConfig:
     sigma_range: tuple[float, float] = (0.05, 0.06)  # m: a + b * range, along the ray
     sigma_across: tuple[float, float] = (0.02, 0.02)  # m: a + b * range, across the ray
     # Tree size: trunk diameters measured in the image (trunk_vision), within this range
-    diameter_range: float = 4.0  # m
-    diameter_min_samples: int = 3
+    diameter_range: float = 4.5  # m
+    diameter_min_samples: int = 2
     diameter_max_samples: int = 60
 
 
@@ -301,6 +309,8 @@ class TrunkMap:
                 ray /= max(np.linalg.norm(ray), 1e-6)
                 side = np.array([-ray[1], ray[0]])
                 width = np.ptp(p @ side) + voxel  # visible width ~ trunk diameter
+                if width > c.max_width:
+                    continue  # a bush or a clump, not a trunk (left to the hazard grid)
                 r = float(np.clip(0.5 * width, 0.04, 0.3))
                 centre = centre + ray * (2.0 * r / np.pi)
             out.append(centre)
@@ -460,6 +470,7 @@ class Mapper:
         self.hazards = HazardGrid(self.grid, hazard_config)
         self.vision_cfg = vision_config or TrunkVisionConfig()
         self.last_diameters = np.zeros(0)
+        self.last_green = np.zeros((0, 2))  # clusters rejected as trunks for their colour
         self.last_detections = np.zeros((0, 2))
         self.recent: deque[np.ndarray] = deque(maxlen=self.trunks.cfg.compass_window)
         self.row_theta: float | None = None  # frozen grid orientation, degrees in [0, 90)
@@ -633,12 +644,12 @@ class Mapper:
 
     def update(self, depth: np.ndarray, valid: np.ndarray, T_M_cam: np.ndarray,
                correct: bool = True, gray: np.ndarray | None = None,
-               sky: np.ndarray | None = None) -> np.ndarray:
+               sky: np.ndarray | None = None, rgb: np.ndarray | None = None) -> np.ndarray:
         """Integrate one frame. Returns the 4x4 pose correction C (map frame) that was
         applied from trunk landmarks; the corrected pose is ``C @ T_M_cam``.
 
         ``gray`` (the camera image) enables trunk diameters; ``sky`` (mask) enables the
-        hazard grid."""
+        hazard grid; ``rgb`` lets green clusters (bushes) be rejected as trunks."""
         c = self.cfg
         d = np.where(valid, depth, 0.0)
         T = T_M_cam.copy()
@@ -649,6 +660,11 @@ class Mapper:
         Ptm = geo.transform_points(T, Pt)
         band = (Ptm[:, 2] > c.obstacle_min_z) & (Ptm[:, 2] < c.obstacle_max_z)
         dets = self.trunks.detect(Ptm[band], c.trunk_voxel, cam_xy)
+        self.last_green = np.zeros((0, 2))
+        if rgb is not None and len(dets):
+            g = greenness(rgb, self.K, T, dets)
+            green = np.nan_to_num(g, nan=0.0) > self.trunks.cfg.max_green
+            self.last_green, dets = dets[green], dets[~green]
         diam = np.full(len(dets), np.nan)
         if gray is not None and len(dets):
             diam = measure_trunks(gray, depth, self.K, T, dets, self.vision_cfg).diameter

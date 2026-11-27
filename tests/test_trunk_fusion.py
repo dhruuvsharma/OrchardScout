@@ -109,3 +109,33 @@ def test_trunk_diameter_from_rendered_frames(sim):
     assert abs(np.median(rel)) < 0.05
     assert np.percentile(np.abs(rel), 80) < 0.1
     assert classify_diameter(0.13) == 0 and classify_diameter(0.15) == 1
+
+
+def test_bushes_are_green_and_trunks_are_not():
+    """The colour check that keeps bushes out of the trunk map, on rendered frames."""
+    from orchardscout.sim import RealismConfig
+    from orchardscout.trunk_vision import greenness
+
+    lay = generate_layout(1, "small", world="realistic")
+    s = OrchardSim(lay, seed=1, realism=RealismConfig.on(wind_speed=(0.0, 0.0)))
+    try:
+        g = lay.ground
+        tall = lay.bushes[lay.bushes[:, 3] + lay.bushes[:, 6] - g.height(lay.bushes[:, 1],
+                                                                          lay.bushes[:, 2]) > 0.9]
+        checked = 0
+        for target, is_bush in ((tall[0, 1:3], True), (lay.trunks[5, :2], False)):
+            for a in np.linspace(0, 2 * np.pi, 16, endpoint=False):
+                start = target - 2.5 * np.array([np.cos(a), np.sin(a)])
+                if lay.clearance(*start) > 0.6:
+                    break
+            s.reset(*start, yaw=float(a))
+            s.step((0.0, 0.0), 0.0)
+            s.step((0.0, 0.0), 0.0)
+            T = s.T_world_cam()
+            T[2, 3] -= s.ground_height(*s.state.pos[:2])
+            val = greenness(s.rgb(), s.K, T, target[None])[0]
+            assert (val > 0.2) == is_bush, (is_bush, val)
+            checked += 1
+        assert checked == 2
+    finally:
+        s.close()

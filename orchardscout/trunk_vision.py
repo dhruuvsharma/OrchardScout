@@ -198,3 +198,36 @@ def measure_trunks(
         diam[k] = 2.0 * r
         refined[k] = True
     return TrunkMeasurement(xy, diam, refined)
+
+
+def greenness(rgb: np.ndarray, K: np.ndarray, T_M_cam: np.ndarray, dets: np.ndarray,
+              z_band: tuple[float, float] = (0.4, 1.1), n: int = 5, half: int = 2) -> np.ndarray:
+    """Median normalised excess green, (2G - R - B) / (R + G + B), of small patches on the
+    axis of each detection (M,), sampled at ``n`` heights; NaN where not visible.
+
+    Bark is grey to brown (about 0); leaves, bushes and grass are green (0.4-0.8). The
+    mapper rejects green clusters as trunks: they are bushes or leaf clusters."""
+    m = len(dets)
+    out = np.full(m, np.nan)
+    if m == 0:
+        return out
+    h, w = rgb.shape[:2]
+    T_cam_M = geo.invert_T(T_M_cam)
+    zs = np.linspace(*z_band, n)
+    img = rgb.astype(np.float32)
+    s = img.sum(-1) + 1e-3
+    exg = (2 * img[..., 1] - img[..., 0] - img[..., 2]) / s
+    for k in range(m):
+        P = np.column_stack([np.repeat(dets[k][None], n, 0), zs])
+        Pc = geo.transform_points(T_cam_M, P)
+        Pc = Pc[Pc[:, 2] > 0.3]
+        if not len(Pc):
+            continue
+        vals = []
+        for u, v in geo.project(Pc, K):
+            ui, vi = int(round(u)), int(round(v))
+            if half <= ui < w - half and half <= vi < h - half:
+                vals.append(exg[vi - half:vi + half + 1, ui - half:ui + half + 1].ravel())
+        if vals:
+            out[k] = float(np.median(np.concatenate(vals)))
+    return out
