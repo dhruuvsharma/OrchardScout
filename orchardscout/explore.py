@@ -16,6 +16,9 @@ trunk landmarks). It never sees the simulator's ground truth.
   edges have been seen.
 * Behaviour: a slow 360-degree look-around at the start; then fly to the nearest relevant
   frontier, turn to face the unknown area there, replan; stuck goals are blacklisted.
+* Hazards (bushes, low branches; :mod:`orchardscout.hazards`) are obstacles like trunks:
+  drawn into every planning grid (also the fallback one), checked by the safety layer every
+  step and along the next metres of the path, and avoided when leaving a tight spot.
 """
 
 from __future__ import annotations
@@ -86,6 +89,9 @@ class ExploreConfig:
     fallback_inflate: float = 0.3
     lookahead_check: float = 0.9  # m of commanded motion checked for trunks each step
     path_check: float = 4.0  # m of the remaining path re-checked against trunks each step
+    hazard_radius: float = 0.1  # m drawn around each hazard cell before inflation
+    # a hazard cell centre is up to 0.1 m inside the obstacle; the drone's radius is 0.18 m
+    hazard_safety: float = 0.38  # m: closer than this to a hazard cell -> back away
     follower: FollowerConfig = field(
         default_factory=lambda: FollowerConfig(cruise_speed=1.0, max_yaw_rate=0.6)
     )
@@ -130,6 +136,8 @@ class Explorer:
         self._last_stuck_xy: np.ndarray | None = None
         self.n_escapes = 0
         self._force_replan = False
+        self._hazards = np.zeros((0, 2))
+        self.n_hazard_stops = 0
 
     # ------------------------------------------------------------ planning
     def _planning_grid(self, grid: OccupancyGrid, trunks: np.ndarray,
@@ -146,8 +154,10 @@ class Explorer:
         j1 = j0 + (j1 - j0) // f * f
         sub = st[i0:i1, j0:j1]
         occ = (sub == grid.OCCUPIED) if use_grid_occ else np.zeros(sub.shape, bool)
-        if len(trunks):
-            cells = grid.disk_cells(trunks, c.trunk_radius) - [i0, j0]
+        for pts, rad in ((trunks, c.trunk_radius), (self._hazards, c.hazard_radius)):
+            if not len(pts):
+                continue
+            cells = grid.disk_cells(pts, rad) - [i0, j0]
             ok = ((cells[:, 0] >= 0) & (cells[:, 0] < occ.shape[0])
                   & (cells[:, 1] >= 0) & (cells[:, 1] < occ.shape[1]))
             occ[cells[ok, 0], cells[ok, 1]] = True
@@ -213,7 +223,8 @@ class Explorer:
         start = to_cell(xy)
         start = np.clip(start, 0, [H - 1, W - 1])
         if obstacle[start[0], start[1]]:  # inside an inflated obstacle
-            start = self._exit_cell(xy, start, obstacle, obstacles, to_xy)
+            solid = np.vstack([obstacles.reshape(-1, 2), self._hazards.reshape(-1, 2)])
+            start = self._exit_cell(xy, start, obstacle, solid, to_xy)
         far = None
         if len(obstacles):
             ctr = to_xy(np.argwhere(np.ones((H, W), bool)))
@@ -287,16 +298,47 @@ class Explorer:
 
     # ------------------------------------------------------------ control
     def command(self, T_M_cam: np.ndarray, grid: OccupancyGrid, trunks: np.ndarray,
-                obstacles: np.ndarray | None = None) -> tuple[np.ndarray, float]:
+                obstacles: np.ndarray | None = None,
+                hazards: np.ndarray | None = None) -> tuple[np.ndarray, float]:
         """Velocity (forward, left) and yaw rate from the current pose estimate and maps.
 
         ``trunks``: confirmed trees (decide which frontiers matter). ``obstacles``: every
-        trunk seen at least twice (for safety); defaults to ``trunks``.
+        trunk seen at least twice (for safety); defaults to ``trunks``. ``hazards``: cells
+        holding bushes, low branches or other non-trunk obstacles.
         """
         if obstacles is None:
             obstacles = trunks
+        self._hazards = np.zeros((0, 2)) if hazards is None else np.asarray(hazards)
         v, w = self._command(T_M_cam, grid, trunks, obstacles)
-        return self._safety(T_M_cam, obstacles, v, w)
+        v, w = self._safety(T_M_cam, obstacles, v, w)
+        return self._hazard_safety(T_M_cam, v, w)
+
+    def _hazard_safety(self, T_M_cam: np.ndarray, v: np.ndarray,
+                       w: float) -> tuple[np.ndarray, float]:
+        """Back away from a hazard that is too close; never move forward into one."""
+        c, hz = self.cfg, self._hazards
+        if len(hz) == 0:
+            return v, w
+        xy = T_M_cam[:2, 3]
+        f = T_M_cam[:2, 2] / (np.linalg.norm(T_M_cam[:2, 2]) + 1e-9)
+        d = np.linalg.norm(hz - xy, axis=1)
+        k = int(np.argmin(d))
+        if d[k] < c.hazard_safety:
+            away = (xy - hz[k]) / max(d[k], 1e-6)
+            body = np.array([f @ away, -f[1] * away[0] + f[0] * away[1]])
+            self.n_hazard_stops += 1
+            self._force_replan = True
+            return 0.3 * body, 0.0
+        if v[0] > 0:
+            ahead = xy + f * np.linspace(0.0, c.lookahead_check, 5)[:, None]
+            near = hz[d < c.lookahead_check + c.hazard_safety + 0.5]
+            gap = (np.linalg.norm(ahead[:, None, :] - near[None], axis=2).min()
+                   if len(near) else np.inf)
+            if gap < c.hazard_safety:
+                self.n_hazard_stops += 1
+                self._force_replan = True
+                return np.zeros(2), w
+        return v, w
 
     def _safety(self, T_M_cam: np.ndarray, obstacles: np.ndarray, v: np.ndarray,
                 w: float) -> tuple[np.ndarray, float]:
@@ -325,14 +367,20 @@ class Explorer:
 
     def _path_blocked(self, xy: np.ndarray, obstacles: np.ndarray) -> bool:
         c = self.cfg
-        if len(obstacles) == 0 or self.follower.done:
+        if self.follower.done or len(obstacles) + len(self._hazards) == 0:
             return False
+        if len(obstacles) == 0:
+            obstacles = self._hazards
         p = self.follower.path
         seg = np.linalg.norm(np.diff(np.vstack([xy, p]), axis=0), axis=1)
         p = p[np.cumsum(seg) <= c.path_check]
         if len(p) == 0:
             return False
         dmin = cKDTree(obstacles).query(p)[0].min()
+        if len(self._hazards):
+            dh = cKDTree(self._hazards).query(p)[0].min()
+            if dh < c.inflate + c.hazard_radius - 0.1:
+                return True
         return dmin < c.inflate + c.trunk_radius - 0.1
 
     def _command(self, T_M_cam: np.ndarray, grid: OccupancyGrid, trunks: np.ndarray,
@@ -417,9 +465,10 @@ class Explorer:
                 again = (self._last_stuck_xy is not None
                          and np.linalg.norm(xy - self._last_stuck_xy) < c.escape_radius)
                 self._last_stuck_xy = xy.copy()
-                if again and len(obstacles):
+                solid = np.vstack([obstacles.reshape(-1, 2), self._hazards.reshape(-1, 2)])
+                if again and len(solid):
                     # stuck twice in the same place: back out along the clearest direction
-                    goal = xy + c.escape_dist * self._clearest_direction(xy, obstacles)
+                    goal = xy + c.escape_dist * self._clearest_direction(xy, solid)
                     self.plan = Plan(goal=goal, path=np.vstack([xy, goal]), cost=0.0, face=None)
                     self.follower.set_path(self.plan.path)
                     self.n_escapes += 1

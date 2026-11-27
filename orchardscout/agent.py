@@ -2,7 +2,8 @@
 
 Input per step: one RGB frame. Prior: the nominal flight height (for depth scale).
 Output: the camera pose in the gravity-aligned map frame, the occupancy grid, the trunk
-landmark map and the current orchard size estimate.
+landmark map (with a size class per tree), the hazard grid (bushes, low branches) and the
+current orchard size estimate.
 """
 
 from __future__ import annotations
@@ -14,9 +15,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .hazards import HazardConfig
 from .mapping import MapConfig, Mapper, TrunkConfig
 from .perception import Frame, Perception
 from .size_estimation import OrchardEstimate, estimate_orchard
+from .trunk_vision import TrunkVisionConfig
 from .vo import VisualOdometry, VOConfig, VOStep
 
 
@@ -25,7 +28,11 @@ class AgentConfig:
     vo: VOConfig = field(default_factory=VOConfig)
     map: MapConfig = field(default_factory=MapConfig)
     trunk: TrunkConfig = field(default_factory=TrunkConfig)
+    hazard: HazardConfig = field(default_factory=HazardConfig)
+    vision: TrunkVisionConfig = field(default_factory=TrunkVisionConfig)
     ground_snap: bool = False
+    tree_size: bool = True  # measure trunk diameters in the image (size classes)
+    hazards: bool = True  # bushes, branches and other non-trunk obstacles
 
 
 @dataclass
@@ -51,7 +58,7 @@ class Agent:
         self.perception = Perception(K, cam_pitch_deg, altitude, seed=seed,
                                      ground_snap=self.cfg.ground_snap)
         self.vo = VisualOdometry(K, self.cfg.vo)
-        self.mapper = Mapper(K, self.cfg.map, self.cfg.trunk)
+        self.mapper = Mapper(K, self.cfg.map, self.cfg.trunk, self.cfg.hazard, self.cfg.vision)
         self.T_M_cam: np.ndarray | None = None
         self.timings: dict[str, list[float]] = defaultdict(list)
 
@@ -74,7 +81,9 @@ class Agent:
         t2 = time.perf_counter()
         pose = T_override if T_override is not None else self.T_M_cam
         C = self.mapper.update(frame.depth, frame.map_mask, pose,
-                               correct=T_override is None)
+                               correct=T_override is None,
+                               gray=frame.gray if self.cfg.tree_size else None,
+                               sky=frame.sky if self.cfg.hazards else None)
         if T_override is None and not np.allclose(C, np.eye(4)):
             self.vo.apply_correction(C)  # landmark-based drift correction
             self.T_M_cam = self.vo.T_M_cam.copy()
@@ -84,6 +93,14 @@ class Agent:
         self.timings["vo"].append(t2 - t1)
         self.timings["map"].append(t3 - t2)
         return AgentStep(pose.copy(), frame, res)
+
+    def hazards(self) -> np.ndarray:
+        """Hazard cells (K, 2) in the map frame: bushes, branches, other obstacles."""
+        return self.mapper.hazards.hazards() if self.cfg.hazards else np.zeros((0, 2))
+
+    def tree_classes(self) -> np.ndarray:
+        """Size class per confirmed tree (0 small, 1 medium, 2 large, -1 unmeasured)."""
+        return self.mapper.trunks.tree_classes()
 
     def estimate(self) -> OrchardEstimate | None:
         m = self.mapper

@@ -1,13 +1,18 @@
 """Mapping in the gravity-aligned map frame M (z up, ground at z = 0).
 
-Two maps are built from each frame's metric depth and the visual-odometry pose:
+Three maps are built from each frame's metric depth and the visual-odometry pose:
 
 * ``OccupancyGrid``: a 2-D log-odds grid at flight height, used for exploration
   (frontiers) and path planning. Every visible point frees the horizontal line of sight up
   to it, because the only obstacles at flight height are trunks, which span from the ground
   to the canopy and would block the ray. Points at trunk height mark their cell occupied.
 * ``TrunkMap``: per-frame trunk detections (clusters of points at trunk height) fused into
-  landmarks. These give the orchard size estimate and can correct odometry drift.
+  landmarks, in information form with anisotropic per-detection covariance (precise
+  bearing, uncertain range). Trunk diameters measured in the image
+  (:mod:`orchardscout.trunk_vision`) give each tree a size class. Landmarks give the orchard
+  size estimate and correct odometry drift.
+* ``HazardGrid`` (:mod:`orchardscout.hazards`): bushes, low branches and other non-trunk
+  obstacles inside the height band the drone sweeps.
 
 Depth beyond ``max_range`` is not used: monocular depth saturates past ~8-10 m.
 """
@@ -20,6 +25,8 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from . import geometry as geo
+from .hazards import HazardConfig, HazardGrid
+from .trunk_vision import TrunkVisionConfig, measure_trunks
 
 
 @dataclass
@@ -162,7 +169,8 @@ class TrunkConfig:
     # after drift: snap most of the way back at once instead of creeping.
     snap_gain: float = 0.5
     snap_min_matches: int = 4
-    snap_max_spread: float = 0.25  # m, std of the per-match offsets
+    snap_max_spread: float = 0.25  # m, std of the per-match offsets ("mean" fusion)
+    snap_max_chi2: float = 3.0  # residual chi^2 per degree of freedom ("info" fusion)
     # Row compass: rows are straight and parallel, so the grid orientation of recently
     # seen trees must match the orientation frozen from the first mapped trees.
     compass_gain: float = 0.1  # fraction of the heading error removed per frame
@@ -185,16 +193,51 @@ class TrunkConfig:
     close_range: float = 4.0  # m
     spacing_window: int = 120  # frames (12 s): a full look-around brings both rows close
     spacing_every: int = 10  # frames between window measurements
+    # Fusion. Monocular depth places a trunk well across the viewing ray (median 3-5 mm at
+    # 2-5 m in eval_trunks) but poorly along it (median error 0.1-0.2 m, biased). Each
+    # detection therefore gets an anisotropic covariance, and landmarks are fused in
+    # information form, so views from different directions triangulate the trunk from
+    # bearings instead of averaging biased ranges. The across-ray sigma also covers the
+    # heading error of the pose (about 1 deg). ``fusion="mean"`` is the old scalar weighting.
+    fusion: str = "info"  # "info" or "mean"
+    sigma_range: tuple[float, float] = (0.05, 0.06)  # m: a + b * range, along the ray
+    sigma_across: tuple[float, float] = (0.02, 0.02)  # m: a + b * range, across the ray
+    # Tree size: trunk diameters measured in the image (trunk_vision), within this range
+    diameter_range: float = 4.0  # m
+    diameter_min_samples: int = 3
+    diameter_max_samples: int = 60
+
+
+def detection_info(dets: np.ndarray, cam_xy: np.ndarray, cfg: TrunkConfig) -> np.ndarray:
+    """Information matrices (M, 2, 2) of trunk detections seen from ``cam_xy``: range is
+    uncertain along the viewing ray, the bearing much less so (see ``TrunkConfig.fusion``)."""
+    d = dets - cam_xy
+    rho = np.linalg.norm(d, axis=1)
+    u = d / np.maximum(rho, 1e-6)[:, None]
+    v = np.column_stack([-u[:, 1], u[:, 0]])
+    s_r = cfg.sigma_range[0] + cfg.sigma_range[1] * rho
+    s_t = cfg.sigma_across[0] + cfg.sigma_across[1] * rho
+    return (u[:, :, None] * u[:, None, :] / (s_r ** 2)[:, None, None]
+            + v[:, :, None] * v[:, None, :] / (s_t ** 2)[:, None, None])
 
 
 class TrunkMap:
-    """Trunk landmarks fused from per-frame detections (weighted by 1 / range^2)."""
+    """Trunk landmarks fused from per-frame detections.
+
+    ``fusion="info"`` (default): information form, Lambda = sum Lambda_i and
+    eta = sum Lambda_i z_i, position = Lambda^-1 eta, with anisotropic per-detection
+    information (``detection_info``). ``"mean"``: weighted mean with weight 1 / range^2.
+    Each landmark also keeps the trunk diameters measured in the image, for its size class.
+    """
 
     def __init__(self, config: TrunkConfig | None = None) -> None:
         self.cfg = config or TrunkConfig()
         self.xy = np.zeros((0, 2))
         self.weight = np.zeros(0)
         self.count = np.zeros(0, np.int64)
+        self.info = np.zeros((0, 2, 2))
+        self.eta = np.zeros((0, 2))
+        self.diam_samples: list[list[float]] = []
         self._A: np.ndarray | None = None  # anisotropic matching metric, once rows are known
 
     def set_row_frame(self, theta_deg: float, along_axis: int) -> None:
@@ -284,13 +327,24 @@ class TrunkMap:
         H = ((src - ms) * w[:, None]).T @ (dst - md)
         ang = float(np.arctan2(H[0, 1] - H[1, 0], H[0, 0] + H[1, 1]))
         offset = md - ms
+        if c.fusion == "info":
+            # Weight each match by its information: a range error along the viewing ray
+            # must not be read as a pose error (landmarks are triangulated, detections are
+            # not), while the precise bearings carry the correction.
+            L = detection_info(src, cam_xy, c)
+            offset = np.linalg.solve(L.sum(0), np.einsum("kij,kj->i", L, dst - src))
         if (abs(np.degrees(ang)) > c.correct_max_rot_deg
                 or np.linalg.norm(offset) > c.correct_max_shift):
             return None
         spread = np.ptp(src, axis=0).max()
         rot_ok = len(src) >= c.correct_rot_min_matches and spread >= c.correct_rot_min_spread
-        consistent = (len(src) >= c.snap_min_matches
-                      and np.std(dst - src, axis=0).max() <= c.snap_max_spread)
+        if c.fusion == "info":
+            res = dst - src - offset
+            chi2 = float(np.einsum("ki,kij,kj->", res, L, res)) / max(len(src) - 1, 1)
+            consistent = len(src) >= c.snap_min_matches and chi2 <= c.snap_max_chi2
+        else:
+            consistent = (len(src) >= c.snap_min_matches
+                          and np.std(dst - src, axis=0).max() <= c.snap_max_spread)
         gain = c.snap_gain if consistent else c.correct_gain
         if rot_ok and c.correct_rot_gain > 0:
             R = np.array([[np.cos(ang), -np.sin(ang)], [np.sin(ang), np.cos(ang)]])
@@ -308,10 +362,19 @@ class TrunkMap:
         v = np.abs(xy_rot[j[:, 1]] - xy_rot)
         return 0 if np.sum(v[:, 0] > v[:, 1]) >= np.sum(v[:, 1] > v[:, 0]) else 1
 
-    def add(self, dets: np.ndarray, cam_xy: np.ndarray) -> None:
+    def add(self, dets: np.ndarray, cam_xy: np.ndarray,
+            diameters: np.ndarray | None = None) -> None:
+        """Fuse detections (M, 2) seen from ``cam_xy``; ``diameters`` (M,) in m, NaN where
+        not measured, are kept per landmark for its size class."""
         if len(dets) == 0:
             return
-        w = 1.0 / (0.5 + np.sum((dets - cam_xy) ** 2, axis=1))
+        c = self.cfg
+        rng_ = np.linalg.norm(dets - cam_xy, axis=1)
+        w = 1.0 / (0.5 + rng_ ** 2)
+        L = detection_info(dets, cam_xy, c)
+        if diameters is None:
+            diameters = np.full(len(dets), np.nan)
+        use_d = np.isfinite(diameters) & (rng_ <= c.diameter_range)
         if len(self.xy):
             dist, j = self._query(dets, self.xy)
         else:
@@ -321,15 +384,40 @@ class TrunkMap:
             if np.isfinite(dist[k]):
                 i = j[k]
                 tot = self.weight[i] + w[k]
-                self.xy[i] = (self.xy[i] * self.weight[i] + dets[k] * w[k]) / tot
+                self.info[i] += L[k]
+                self.eta[i] += L[k] @ dets[k]
+                if c.fusion == "info":
+                    self.xy[i] = np.linalg.solve(self.info[i], self.eta[i])
+                else:
+                    self.xy[i] = (self.xy[i] * self.weight[i] + dets[k] * w[k]) / tot
                 self.weight[i] = tot
                 self.count[i] += 1
+                if use_d[k] and len(self.diam_samples[i]) < c.diameter_max_samples:
+                    self.diam_samples[i].append(float(diameters[k]))
             else:
                 new.append(k)
         if new:
             self.xy = np.vstack([self.xy, dets[new]])
             self.weight = np.concatenate([self.weight, w[new]])
             self.count = np.concatenate([self.count, np.ones(len(new), np.int64)])
+            self.info = np.concatenate([self.info, L[new]])
+            self.eta = np.concatenate([self.eta, np.einsum("kij,kj->ki", L[new], dets[new])])
+            self.diam_samples.extend([[float(diameters[k])] if use_d[k] else [] for k in new])
+
+    def diameters(self, confirmed_only: bool = True) -> np.ndarray:
+        """Median measured trunk diameter (m) per landmark; NaN with too few samples."""
+        c = self.cfg
+        d = np.array([np.median(s) if len(s) >= c.diameter_min_samples else np.nan
+                      for s in self.diam_samples])
+        d = d.reshape(-1)
+        return d[self.count >= c.min_obs] if confirmed_only else d
+
+    def tree_classes(self, confirmed_only: bool = True) -> np.ndarray:
+        """Size class per landmark (0 small, 1 medium, 2 large; -1 not measured)."""
+        from .trees import classify_diameter
+
+        d = self.diameters(confirmed_only)
+        return np.where(np.isfinite(d), classify_diameter(np.nan_to_num(d)), -1)
 
 
 def _connected_components(n: int, pairs: np.ndarray) -> np.ndarray:
@@ -360,13 +448,18 @@ class Mapper:
     """Feeds frames into the occupancy grid and the trunk map, and corrects drift."""
 
     def __init__(self, K: np.ndarray, config: MapConfig | None = None,
-                 trunk_config: TrunkConfig | None = None) -> None:
+                 trunk_config: TrunkConfig | None = None,
+                 hazard_config: HazardConfig | None = None,
+                 vision_config: TrunkVisionConfig | None = None) -> None:
         from collections import deque
 
         self.K = K
         self.cfg = config or MapConfig()
         self.grid = OccupancyGrid(self.cfg)
         self.trunks = TrunkMap(trunk_config)
+        self.hazards = HazardGrid(self.grid, hazard_config)
+        self.vision_cfg = vision_config or TrunkVisionConfig()
+        self.last_diameters = np.zeros(0)
         self.last_detections = np.zeros((0, 2))
         self.recent: deque[np.ndarray] = deque(maxlen=self.trunks.cfg.compass_window)
         self.row_theta: float | None = None  # frozen grid orientation, degrees in [0, 90)
@@ -539,9 +632,13 @@ class Mapper:
         return -np.deg2rad(tc.compass_gain * err)
 
     def update(self, depth: np.ndarray, valid: np.ndarray, T_M_cam: np.ndarray,
-               correct: bool = True) -> np.ndarray:
+               correct: bool = True, gray: np.ndarray | None = None,
+               sky: np.ndarray | None = None) -> np.ndarray:
         """Integrate one frame. Returns the 4x4 pose correction C (map frame) that was
-        applied from trunk landmarks; the corrected pose is ``C @ T_M_cam``."""
+        applied from trunk landmarks; the corrected pose is ``C @ T_M_cam``.
+
+        ``gray`` (the camera image) enables trunk diameters; ``sky`` (mask) enables the
+        hazard grid."""
         c = self.cfg
         d = np.where(valid, depth, 0.0)
         T = T_M_cam.copy()
@@ -552,6 +649,9 @@ class Mapper:
         Ptm = geo.transform_points(T, Pt)
         band = (Ptm[:, 2] > c.obstacle_min_z) & (Ptm[:, 2] < c.obstacle_max_z)
         dets = self.trunks.detect(Ptm[band], c.trunk_voxel, cam_xy)
+        diam = np.full(len(dets), np.nan)
+        if gray is not None and len(dets):
+            diam = measure_trunks(gray, depth, self.K, T, dets, self.vision_cfg).diameter
 
         C = np.eye(4)
         if correct and self.trunks.cfg.correct:
@@ -599,7 +699,10 @@ class Mapper:
                 dets = dets + shift
                 cam_xy = T[:2, 3].copy()
         self.last_detections = dets
-        self.trunks.add(dets, cam_xy)
+        self.last_diameters = diam
+        self.trunks.add(dets, cam_xy, diam)
+        if sky is not None:
+            self.hazards.update(depth, sky, self.K, T, dets)
 
         # Occupancy: free space along every ray (to max_range). Obstacles come only from
         # trunk detections: raw points at trunk height are not trusted as obstacles,

@@ -31,6 +31,7 @@ import numpy as np
 
 from . import textures
 from .terrain import Terrain
+from .trees import CLASS_DIAMETER_BOUNDS, CLASS_NAMES, classify_diameter
 
 SIZE_PRESETS: dict[str, dict[str, tuple]] = {
     "small": {"n_rows": (4, 6), "row_length": (20.0, 35.0)},
@@ -39,10 +40,10 @@ SIZE_PRESETS: dict[str, dict[str, tuple]] = {
     "any": {"n_rows": (4, 20), "row_length": (20.0, 120.0)},
 }
 
-# Tree size classes, defined by trunk diameter (nurseries grade trees by trunk caliper):
-# small < 14 cm <= medium < 24 cm <= large. Within a class, trunk radius, crown radius and
-# canopy base (m) are drawn from these ranges. Trees of one planting year have similar
-# sizes; small gaps around the class boundaries keep the labels well defined.
+# Tree size classes (defined by trunk diameter in :mod:`orchardscout.trees`). Within a
+# class, trunk radius, crown radius and canopy base (m) are drawn from these ranges. Trees
+# of one planting year have similar sizes; small gaps around the class boundaries keep the
+# labels well defined.
 TREE_CLASSES: dict[str, dict[str, tuple[float, float]]] = {
     "small": {"trunk_radius": (0.040, 0.0675), "crown_radius": (0.7, 1.0),
               "canopy_base": (1.60, 1.85)},
@@ -51,13 +52,12 @@ TREE_CLASSES: dict[str, dict[str, tuple[float, float]]] = {
     "large": {"trunk_radius": (0.1225, 0.180), "crown_radius": (1.3, 1.9),
               "canopy_base": (1.90, 2.35)},
 }
-CLASS_NAMES = list(TREE_CLASSES)
-CLASS_DIAMETER_BOUNDS = (0.14, 0.24)  # m: small | medium | large
-
-
-def classify_diameter(d: float | np.ndarray) -> np.ndarray:
-    """Tree class index (0 small, 1 medium, 2 large) from trunk diameter in metres."""
-    return np.digitize(d, CLASS_DIAMETER_BOUNDS)
+assert list(TREE_CLASSES) == CLASS_NAMES
+assert all(2 * TREE_CLASSES[n]["trunk_radius"][0] > b
+           for n, b in zip(CLASS_NAMES[1:], CLASS_DIAMETER_BOUNDS, strict=True))
+__all__ = ["CLASS_DIAMETER_BOUNDS", "CLASS_NAMES", "TREE_CLASSES", "classify_diameter",
+           "OrchardConfig", "OrchardLayout", "generate_layout", "sample_start_pose",
+           "world_elements", "SIZE_PRESETS", "CLEAR_SKY"]
 
 
 @dataclass
