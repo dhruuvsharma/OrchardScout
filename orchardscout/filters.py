@@ -22,9 +22,10 @@ a :class:`FrameInfo`:
   from the network. It is reliable only where the parallax angle is large enough.
 * a **semantic labeller** that combines them into the classes of
   :data:`orchardscout.scene.SEM_CLASSES`: sky (sky mask), ground (low, ground-like),
-  trunk (vertical, not green, in the trunk band), branch / foliage (green or rough, above
-  the canopy base), undergrowth (green, low), structure (vertical or planar, not green,
-  outside the trunk shape), rock (low, not green, not flat).
+  trunk (vertical, not green, 0.15-2.6 m: up into the crown), branch (not green, not
+  vertical, above the canopy base), foliage (green, above the canopy base), undergrowth
+  (green, low), rock (low, not green, not flat), structure (the rest: not green, not
+  trunk-like).
 
 The rules are deliberately simple and their thresholds are stated in
 :class:`FilterConfig`; ``scripts/eval_filters.py`` measures them against the simulator's
@@ -52,7 +53,7 @@ class FilterConfig:
     ground_cos: float = 0.85  # |n . up| above this: ground-like
     vertical_cos: float = 0.35  # |n . up| below this: vertical surface
     ground_band: float = 0.25  # m: pixels lower than this above the ground are ground
-    trunk_band: tuple[float, float] = (0.15, 1.6)  # m above the ground
+    trunk_band: tuple[float, float] = (0.15, 2.6)  # m above the ground
     canopy_base: float = 1.45  # m; above this vegetation is canopy
     veg_thresh: float = 0.0  # ExGR above this: vegetation
     flow: bool = True
@@ -251,7 +252,8 @@ class FrameAnalyzer:
         veg = info.vegetation
         upc = np.nan_to_num(info.up_cos, nan=0.5)
         groundish = known & (z < cfg.ground_band) & ((upc > 0.6) | (z < 0.1))
-        lab[groundish & ~(veg & (z > 0.12))] = sc.GROUND
+        # green and raised and not flat: a plant on the ground, not the grass itself
+        lab[groundish & ~(veg & (z > 0.2) & (upc < 0.6))] = sc.GROUND
         rest = known & (lab < 0)
         vertical = upc < cfg.vertical_cos
         lo, hi = cfg.trunk_band
