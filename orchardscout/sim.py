@@ -125,6 +125,7 @@ class RealismConfig:
     ae_tau: float = 0.6  # s
     frame_drop_prob: float = 0.02
     random_lighting: bool = True
+    overcast_prob: float = 0.3  # 0 or 1 forces the sky; the other draws stay the same
 
     @classmethod
     def on(cls, **kw) -> RealismConfig:
@@ -262,7 +263,7 @@ class OrchardSim:
         self.cam_cfg = camera or CameraConfig()
         self.drone_cfg = drone or DroneConfig()
         if render is None and self.realism.enabled and self.realism.random_lighting:
-            render = RenderConfig.random(self._fx_rng)
+            render = RenderConfig.random(self._fx_rng, self.realism.overcast_prob)
         self.render_cfg = render or RenderConfig()
         if self.drone_cfg.altitude + self.drone_cfg.radius >= layout.min_canopy_z():
             raise ValueError("flight altitude must be below the canopy")

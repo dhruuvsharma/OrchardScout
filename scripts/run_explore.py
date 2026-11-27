@@ -173,6 +173,8 @@ def main() -> None:
                          "camera effects, random lighting")
     ap.add_argument("--no-effects", action="store_true",
                     help="realistic world without flight and camera effects (diagnostic)")
+    ap.add_argument("--sky", default="random", choices=["random", "sun", "overcast"],
+                    help="realistic world: force the weather (wind and the rest unchanged)")
     ap.add_argument("--precision", default="fp16", choices=["fp16", "fp32"],
                     help="depth network precision (fp16: half the GPU time and heat)")
     ap.add_argument("--no-hazards", action="store_true", help="ignore non-trunk obstacles")
@@ -189,7 +191,10 @@ def main() -> None:
 
     layout = generate_layout(args.seed, args.size, world=args.world)
     gt = layout.ground_truth()
-    realism = RealismConfig.on() if args.world == "realistic" and not args.no_effects else None
+    realism = None
+    if args.world == "realistic" and not args.no_effects:
+        realism = RealismConfig.on(overcast_prob={"random": 0.3, "sun": 0.0,
+                                                  "overcast": 1.0}[args.sky])
     sim = OrchardSim(layout, seed=args.seed, realism=realism)
     rng = np.random.default_rng(args.seed + 100)
     sim.reset(*sample_start_pose(layout, rng, args.start))
