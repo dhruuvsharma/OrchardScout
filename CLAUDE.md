@@ -3,8 +3,9 @@
 Camera-only drone exploration of an orchard of unknown size, in MuJoCo. One RGB camera ->
 Depth Anything V2 (metric) -> ground-plane rescale (known 1.0 m flight height) -> KLT + PnP
 visual odometry -> trunk map + occupancy grid, with drift correction from orchard structure ->
-frontier explorer -> size estimate (rows, spacing, extent). README.md has the results, the
-design and what did not work.
+frontier explorer -> size estimate (rows, spacing, extent), plus a 3-D voxel map (cubes
+coloured by height), image filters and a drone <-> ground-station UDP video link
+(`orchardscout/link`). README.md has the results, the design and what did not work.
 
 @docs/knowledge/STATUS.md
 
@@ -36,7 +37,11 @@ design and what did not work.
 .venv\Scripts\python scripts\run_explore.py --size medium --seed 0 --depth gt --pose gt  # perfect-sensing bound
 .venv\Scripts\python scripts\summarize.py runs\explore --out runs\explore\summary
 .venv\Scripts\python scripts\eval_vo.py --size medium --seed 2 --alleys 3
-.venv\Scripts\python -m pytest -q                                           # 69 tests, ~30 s
+.venv\Scripts\python scripts\run_networked.py --world farm --size small --seed 0 --out runs\net  # drone + ground station over UDP
+.venv\Scripts\python scripts\eval_3d.py --size small --seed 2 --alleys 2      # 3-D voxel map vs truth (farm world)
+.venv\Scripts\python scripts\eval_filters.py --size small --seed 2           # image filters vs truth
+.venv\Scripts\python tools\fetch_model.py depth-anything/DA3METRIC-LARGE      # resumable model download (D:\Cache\models)
+.venv\Scripts\python -m pytest -q                                           # 93 tests, ~40 s
 .venv\Scripts\ruff check .
 .venv\Scripts\python tools\kb.py build --check                              # knowledge graph
 ```

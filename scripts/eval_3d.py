@@ -187,7 +187,8 @@ def main() -> None:
     if args.dump:
         np.savez_compressed(Path(args.dump) / "truth.npz", obj=obj_pts.astype(np.float32),
                             obj_cls=obj_cls, seen=seen, seen_cls=seen_cls, R2=R2, t2=t2,
-                            K=sim.K)
+                            K=sim.K, trunks=agent.mapper.trunks.confirmed(),
+                            diameters=agent.mapper.trunks.diameters())
     scores = eval3d.score(recon_agl, obj_pts, obj_cls, seen, seen_cls)
     te = np.asarray(traj_est)
     tg = np.asarray(traj_gt)

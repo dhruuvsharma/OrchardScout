@@ -135,3 +135,67 @@ Revisit when. Mark replaced decisions "Superseded by [[...]]" instead of deletin
   through a range bias that averaging keeps ([[information-form-trunk-fusion]]).
 - Revisit when: a larger A/B (5+ orchards, both worlds), or with a pose graph, where bearing
   information should matter more.
+
+## Offboard compute over a UDP link
+
+- Date: 2026-11-27. Decision: the drone only streams video and telemetry and flies
+  velocity commands; all models run on a ground computer ([[drone-link]]).
+- Why: a sub-250 g drone ([[hardware-plan]]) cannot run depth networks; a Tello streams
+  H.264 over Wi-Fi and takes `rc` commands, PX4 / ArduPilot drones take MAVLink set-points
+  from a companion computer. The same ground station then runs on the simulator, a Tello
+  and recorded video. Lockstep mode keeps evaluation reproducible and lets slow models run.
+- Alternatives: MAVLink end to end (pymavlink): later, when a PX4 drone is used; ROS 2:
+  heavy for Windows.
+- Revisit when: a real drone is flown (measure latency, loss, stick-to-velocity gains).
+
+## Occupancy voxels for the 3-D map
+
+- Date: 2026-11-27. Decision: log-odds occupancy voxels with projective, min-depth
+  free-space clearing ([[voxel-map]]) rather than a TSDF.
+- Why: the requested output is a world of cubes; occupancy keeps thin branches and wires
+  that a TSDF averages away, and the min-pyramid clearing never erases a surface because
+  of one view through a gap. MonoNav (Simon and Majumdar, ISER 2023) fuses monocular depth
+  into a TSDF for planning; Barbas Laina et al. (2024) use occupancy submaps for forest
+  flight.
+- Revisit when: smooth surfaces are wanted (TSDF / mesh) or the map must scale to many km.
+
+## Depth Anything 3 not adopted for now
+
+- Date: 2026-11-27. Decision: keep Depth Anything V2 Small (metric outdoor) as the default;
+  DA3 Metric Large (ICLR 2026, Apache 2.0) is wired in (`--model da3-metric-large`) but not
+  used.
+- Why: on farm-world frames DA3 was worse in the simulator: median relative error 6.7 %
+  even with a perfect per-image scale, against 4.3 % for DA2 Small after the ground-plane
+  scale; and DA3 bends the nearest ground (fitted plane 13 deg off), so the ground-plane
+  scale fails (scale 1.39 instead of 0.80). 90 ms per frame (fp16), 2.2 GB. DA2 is
+  fine-tuned on synthetic driving scenes, which look like this simulator; DA3 may well be
+  better on real footage. A 2026 Jetson benchmark ranks DA3 Metric-L first among
+  monocular models with the true focal length (about 12 % AbsRel).
+- Revisit when: real video exists ([[real-video-test]]), or with a scale method that uses
+  the known camera pitch / IMU instead of fitting the plane's tilt.
+
+## Rule based labels before a learned segmentation
+
+- Date: 2026-11-27. Decision: classes for the voxels come from simple rules over the image
+  filters ([[image-filters]]), not a network.
+- Why: no labelled orchard footage; rules carry over to any camera and can be measured
+  against the simulator's per-pixel truth. SAM 3 / EfficientSAM3 (text-prompted
+  segmentation, 2025-26) are the candidates to label real footage or distil a small model.
+- Revisit when: real labelled frames exist, or trunk IoU must exceed what rules give.
+
+## Motion parallax depth kept as a separate cue
+
+- Date: 2026-11-27. Decision: parallax depth from optical flow is computed but not fused
+  into the network depth.
+- Why: on a scripted farm flight with the odometry's poses it was less accurate than the
+  network on the same pixels (median relative error 9.3 % vs 5.6 %) and covered 17 % of the
+  pixels ([[filter-evaluation]]).
+- Revisit when: with a longer baseline (keyframes), or for looming obstacles straight ahead.
+
+## Farm world separate from the realistic world
+
+- Date: 2026-11-27. Decision: the farm world is a third world; `classic` and `realistic`
+  are unchanged.
+- Why: their results (README) stay reproducible; the farm world can change while it is
+  developed.
+

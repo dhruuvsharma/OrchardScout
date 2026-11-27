@@ -143,3 +143,49 @@ Not seen yet; risks for [[real-video-test]]:
   (1c7855f): forward command without odometry motion -> hazard ahead, back off, replan.
   Medium #0: contact time 29.8 s -> 2.6 s, longest 19.6 s -> 0.5 s; brief touches remain. Further ideas: looming / time-to-contact from optical flow, a learned
   obstacle segmentation, a forward rangefinder on the real drone.
+
+## Segmentation ids blended by multisampling
+
+- Seen in: first farm-world segmentation render: ids beyond the number of geoms
+  (IndexError in MuJoCo's renderer).
+- Cause: the offscreen buffer uses 4x multisampling; edge pixels average the id colours.
+- Status: fixed (d2937d8): `segmentation()` uses its own renderer created with
+  `offsamples = 0`.
+
+## Renderer freed on the wrong thread
+
+- Seen in: the link loopback test: Windows access violation in `Renderer.__del__`.
+- Cause: the simulated drone ran (and created its OpenGL context) in a worker thread; the
+  renderer was garbage-collected on the main thread.
+- Status: fixed in the test: `sim.close()` on the thread that rendered. The drone process
+  renders on its main thread.
+
+## Scripted route through obstacles
+
+- Seen in: the first `eval_3d.py` runs in the farm world: the lawnmower route ran into an
+  alley bush and the harness pushed against it for 1000+ steps.
+- Cause: the route ignores clutter; smoothing then undid most of a 1 m sidestep.
+- Status: fixed (f776187): the harness shifts route points around obstacles (layout
+  clearance at flight height), spreads each shift before smoothing, and stops after 100
+  steps without progress.
+
+## Hugging Face downloads fail on this Wi-Fi
+
+- Seen in: downloading Depth Anything models: "error decoding response body", SSL record
+  errors, stalled files.
+- Status: worked around: `tools/fetch_model.py` downloads in 32 MB HTTP ranges with
+  retries and checks SHA-256; models go to `D:/Cache/models` and are loaded from there.
+
+## Filters too slow at full resolution
+
+- Seen in: the first networked smoke run: the labeller took ~250 ms per frame (normals
+  107 ms, parallax depth 73 ms in float64).
+- Status: fixed: half resolution, float32, explicit cross products: ~35 ms.
+
+## Depth Anything 3 bends the near ground
+
+- Seen in: DA3 Metric Large on farm frames: ground-plane scale 1.39 instead of 0.80.
+- Cause: the network's nearest ground (bottom 12 % of the image) is tilted ~13 deg, so the
+  fitted camera height is wrong. See [[depth-anything-3-not-adopted-for-now]].
+- Status: open (DA3 not used).
+

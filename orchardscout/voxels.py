@@ -292,4 +292,52 @@ class VoxelMap:
                           hits=hi[sl, li].astype(np.int64), voxel=cfg.voxel)
 
 
-__all__ = ["VoxelConfig", "VoxelMap", "VoxelCloud"]
+__all__ = ["VoxelConfig", "VoxelMap", "VoxelCloud", "with_trunk_columns"]
+
+
+def with_trunk_columns(cloud: VoxelCloud, trunks_xy: np.ndarray, diameters: np.ndarray,
+                       default_diameter: float = 0.15, z_top: float = 1.4,
+                       z_bottom: float = 0.05, replace: bool = True,
+                       trunk_class: int = 2) -> VoxelCloud:
+    """Object-level completion: draw each mapped trunk as a solid column of voxels (its
+    measured diameter, or ``default_diameter``) from the ground to ``z_top``. With
+    ``replace``, voxels near the trunk axis in that height band are dropped first: they
+    are mostly the trunk's own surface smeared by monocular depth."""
+    v = cloud.voxel
+    keep = np.ones(len(cloud), bool)
+    xy = np.asarray(trunks_xy, float).reshape(-1, 2)
+    d = np.asarray(diameters, float).reshape(-1)
+    d = np.where(np.isfinite(d), d, default_diameter)
+    if replace and len(xy) and len(cloud):
+        from scipy.spatial import cKDTree
+
+        dist, j = cKDTree(xy).query(cloud.centres[:, :2])
+        band = (cloud.centres[:, 2] > z_bottom) & (cloud.centres[:, 2] < z_top)
+        keep &= ~(band & (dist < 0.5 * d[j] + 2.0 * v))
+    cols = []
+    for (x, y), dd in zip(xy, d, strict=True):
+        r = 0.5 * dd
+        ii = np.arange(np.floor((x - r) / v), np.floor((x + r) / v) + 1)
+        jj = np.arange(np.floor((y - r) / v), np.floor((y + r) / v) + 1)
+        gi, gj = np.meshgrid(ii, jj, indexing="ij")
+        cx, cy = (gi + 0.5) * v, (gj + 0.5) * v
+        inside = np.hypot(cx - x, cy - y) <= max(r, 0.5 * v)
+        if not inside.any():  # thinner than a voxel: the voxel holding the axis
+            cx, cy = np.array([[(np.floor(x / v) + 0.5) * v]]), np.array([[(np.floor(y / v)
+                                                                          + 0.5) * v]])
+            inside = np.ones((1, 1), bool)
+        zs = (np.arange(np.floor(z_bottom / v), np.floor(z_top / v)) + 0.5) * v
+        for z in zs:
+            cols.append(np.column_stack([cx[inside], cy[inside], np.full(inside.sum(), z)]))
+    if not cols:
+        return cloud
+    new = np.unique(np.round(np.vstack(cols) / v - 0.5).astype(np.int64), axis=0)
+    new_c = (new + 0.5) * v
+    n = len(new_c)
+    return VoxelCloud(
+        centres=np.vstack([cloud.centres[keep], new_c]),
+        rgb=np.vstack([cloud.rgb[keep], np.tile(np.array([[96, 72, 50]], np.uint8), (n, 1))]),
+        cls=np.concatenate([cloud.cls[keep], np.full(n, trunk_class, np.int64)]),
+        logodds=np.concatenate([cloud.logodds[keep], np.full(n, 3.5, np.float32)]),
+        hits=np.concatenate([cloud.hits[keep], np.full(n, 99, np.int64)]),
+        voxel=v)

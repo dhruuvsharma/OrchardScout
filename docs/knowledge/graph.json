@@ -1,6 +1,16 @@
 {
  "nodes": [
   {
+   "id": "3-d-map-scores",
+   "kind": "concept",
+   "title": "3-D map scores",
+   "file": "docs/knowledge/concepts.md",
+   "line": 205,
+   "anchor": "3-d-map-scores",
+   "summary": "[[eval3d]]: precision@d = share of map voxels within d of a true surface (any true surface, seen or not); recall@d = share of the true surface voxels the camera saw (ground-truth depth along the true…",
+   "text": "[[eval3d]]: precision@d = share of map voxels within d of a true surface (any true surface,\nseen or not); recall@d = share of the true surface voxels the camera saw (ground-truth\ndepth along the true trajectory, same 7 m range) with a map voxel within d; F-score; per\nclass. Frame convention: world x, y and height above the terrain, matching the agent's\nterrain-following map; on slopes this alone puts distant ground up to ~0.2 m off (1.5 deg\nat 7 m), so ground precision is a little pessimistic. Farm world only (truth sampled from\nthe render meshes at 4 cm)."
+  },
+  {
    "id": "agent",
    "kind": "module",
    "title": "agent.py",
@@ -44,6 +54,23 @@
    "text": "- Seen in: realism_v1 (60ba0d4), realistic small #1 camera only (6 / 5 rows, row spacing\n  -35 %, 112 confirmed trunks for 62 trees), small #2 (length +29 %, width -17.5 %), small #1\n  perfect sensing (length +10.5 %), \"large\" trees in an orchard without any.\n- Cause: a bush 0.4-1 m wide and up to 1.2 m tall passes the trunk test (compact column in\n  the 0.25-1.45 m band). Headland bushes lengthened rows; alley bushes made extra rows and\n  short spacing; and points near these \"trunks\" were excluded from the hazard grid.\n- Status: fixed in 02841d0 (branch realism-dev): clusters wider than 0.5 m or green on the\n  axis (normalised excess green > 0.2) go to the hazard grid. eval_trunks, perfect depth:\n  false trunk detections 23 -> 0, real trunk detections lost 2 of ~690."
   },
   {
+   "id": "codec",
+   "kind": "module",
+   "title": "codec.py",
+   "file": "orchardscout/link/codec.py",
+   "line": 1,
+   "summary": "Video codecs for the link: H.264 (PyAV / FFmpeg, like real drones) or JPEG (OpenCV).",
+   "api": [
+    "h264_available()",
+    "H264Encoder",
+    "H264Decoder",
+    "JpegEncoder",
+    "JpegDecoder",
+    "make_encoder()",
+    "make_decoder()"
+   ]
+  },
+  {
    "id": "control",
    "kind": "module",
    "title": "control.py",
@@ -65,9 +92,32 @@
    "line": 1,
    "summary": "Monocular metric depth from a single RGB frame.",
    "api": [
+    "local_model()",
     "CachedDepth",
-    "MonoDepth"
+    "MonoDepth",
+    "DA3Depth",
+    "make_depth()"
    ]
+  },
+  {
+   "id": "depth-anything-3-bends-the-near-ground",
+   "kind": "failure",
+   "title": "Depth Anything 3 bends the near ground",
+   "file": "docs/knowledge/failures.md",
+   "line": 185,
+   "anchor": "depth-anything-3-bends-the-near-ground",
+   "summary": "Seen in: DA3 Metric Large on farm frames: ground-plane scale 1.39 instead of 0.80.",
+   "text": "- Seen in: DA3 Metric Large on farm frames: ground-plane scale 1.39 instead of 0.80.\n- Cause: the network's nearest ground (bottom 12 % of the image) is tilted ~13 deg, so the\n  fitted camera height is wrong. See [[depth-anything-3-not-adopted-for-now]].\n- Status: open (DA3 not used)."
+  },
+  {
+   "id": "depth-anything-3-not-adopted-for-now",
+   "kind": "decision",
+   "title": "Depth Anything 3 not adopted for now",
+   "file": "docs/knowledge/decisions.md",
+   "line": 162,
+   "anchor": "depth-anything-3-not-adopted-for-now",
+   "summary": "Date: 2026-11-27. Decision: keep Depth Anything V2 Small (metric outdoor) as the default; DA3 Metric Large (ICLR 2026, Apache 2.0) is wired in (`--model da3-metric-large`) but not used.",
+   "text": "- Date: 2026-11-27. Decision: keep Depth Anything V2 Small (metric outdoor) as the default;\n  DA3 Metric Large (ICLR 2026, Apache 2.0) is wired in (`--model da3-metric-large`) but not\n  used.\n- Why: on farm-world frames DA3 was worse in the simulator: median relative error 6.7 %\n  even with a perfect per-image scale, against 4.3 % for DA2 Small after the ground-plane\n  scale; and DA3 bends the nearest ground (fitted plane 13 deg off), so the ground-plane\n  scale fails (scale 1.39 instead of 0.80). 90 ms per frame (fp16), 2.2 GB. DA2 is\n  fine-tuned on synthetic driving scenes, which look like this simulator; DA3 may well be\n  better on real footage. A 2026 Jetson benchmark ranks DA3 Metric-L first among\n  monocular models with the true focal length (about 12 % AbsRel).\n- Revisit when: real video exists ([[real-video-test]]), or with a scale method that uses\n  the known camera pitch / IMU instead of fitting the plane's tilt."
   },
   {
    "id": "depth-evaluation",
@@ -90,6 +140,16 @@
    "text": "- Date: 2026-11-26. Decision: the mapper keeps the depth-cluster centre of each trunk and\n  takes only the diameter from [[trunk_vision]].\n- Why: the refined (image-edge) centre was no better than the cluster centre (median 0.177 vs\n  0.172 m); across the viewing ray both are within 3-5 mm, the error is range. Position gains\n  come from [[information-form-trunk-fusion]] instead."
   },
   {
+   "id": "drone-link",
+   "kind": "concept",
+   "title": "Drone link",
+   "file": "docs/knowledge/concepts.md",
+   "line": 227,
+   "anchor": "drone-link",
+   "summary": "[[transport]], [[sim_drone]], [[ground]], [[tello]]: the drone streams its camera and telemetry over UDP to a ground station that runs every model and sends body-frame velocity commands back ([[offbo…",
+   "text": "[[transport]], [[sim_drone]], [[ground]], [[tello]]: the drone streams its camera and telemetry over UDP to a ground station that runs\nevery model and sends body-frame velocity commands back ([[offboard-compute-over-a-udp-link]]).\nVideo: H.264 (x264 ultrafast, zerolatency, no B-frames, key frame every 10 frames, 2.5\nMbit/s; PyAV) or JPEG, split into 1400-byte datagrams with a 24-byte header (frame number,\ncapture time, fragment); a frame with a lost fragment is dropped. Telemetry (rangefinder\nheight, IMU attitude, battery) and commands are JSON datagrams; each command carries the\nframe it was computed from. Emulated Wi-Fi on the sending side: 30 +- 10 ms, 1 % loss in\nbursts, 8 Mbit/s (`--wifi`). Modes: lockstep (the simulation waits for each command: any\nmodel size, as `run_explore`) and realtime (wall clock, optional slow-down; hover after\n0.5 s without a command, stop after 10 s of silence). Sources: the simulated drone\n([[script:sim_drone]]), a Tello over its SDK (written to the documentation, untested), a\nvideo file. [[script:ground_station]] runs depth, odometry, the 2-D maps, the voxel map,\nthe filters and the explorer; [[script:run_networked]] launches both and scores the flight."
+  },
+  {
    "id": "early-stop-when-trunks-are-out-of-range",
    "kind": "failure",
    "title": "Early stop when trunks are out of range",
@@ -108,6 +168,20 @@
    "anchor": "edge-drift-on-long-flights",
    "summary": "Seen in: large #1, #2 and #3 (round 3), camera only: 19/17 rows (width +10.7 %), 18/19 (width -12.1 %), 22/19 (width +7.2 %).",
    "text": "- Seen in: large #1, #2 and #3 (round 3), camera only: 19/17 rows (width +10.7 %), 18/19\n  (width -12.1 %), 22/19 (width +7.2 %).\n- Cause: flights of 0.9-1.6 km; near the outer edges odometry drift grew past half a row\n  spacing, so the [[row-lattice]] put part of an edge row on the next lattice line (extra\n  rows), or the map shrank until two rows merged.\n- Status: open. Needs loop closure or a pose graph from re-seen rows. `explorer-v2` happened to\n  count all four large orchards exactly ([[explorer-v2-comparison]])."
+  },
+  {
+   "id": "eval3d",
+   "kind": "module",
+   "title": "eval3d.py",
+   "file": "orchardscout/eval3d.py",
+   "line": 1,
+   "summary": "Ground truth and scores for the 3-D voxel map (simulation only; evaluation only).",
+   "api": [
+    "to_agl()",
+    "gt_object_surfaces()",
+    "ObservedGT",
+    "score()"
+   ]
   },
   {
    "id": "expected-on-real-footage",
@@ -141,6 +215,86 @@
    "anchor": "explorer-v2-comparison",
    "summary": "Branch `explorer-v2`: along-row frontier relevance 8 m, safe exit from inflated obstacles, back-out escape when stuck twice, every tree contact logged. Run unchanged on all 21 orchards; round 3 was i…",
    "text": "- Branch `explorer-v2`: along-row frontier relevance 8 m, safe exit from inflated obstacles,\n  back-out escape when stuck twice, every tree contact logged. Run unchanged on all 21\n  orchards; round 3 was its held-out set.\n- Camera only: 15 of 21 exact (same as frozen code); round 3: 4 of 5; large: 4 of 4 (frozen 1\n  of 4); small and medium: 11 of 17 (frozen 14 of 17); median length / width error 5.2 % /\n  4.6 %. Perfect sensing: 21 of 21 with 100 % coverage. No early stops, livelocks or contacts in\n  42 runs.\n- Conclusion: exploration failures are gone; camera-only row counting is limited by drift and\n  depth, not by the explorer. Development continues from this branch. See [[explore]] and\n  [[frozen-code-is-the-reported-reference]]."
+  },
+  {
+   "id": "export3d",
+   "kind": "module",
+   "title": "export3d.py",
+   "file": "orchardscout/export3d.py",
+   "line": 1,
+   "summary": "Export the 3-D voxel map: an interactive HTML viewer, PLY and GLB files of the cubes.",
+   "api": [
+    "height_colors()",
+    "cube_mesh()",
+    "save_ply_points()",
+    "save_ply_mesh()",
+    "save_glb()",
+    "render_png()",
+    "viewer_payload()",
+    "save_viewer()"
+   ]
+  },
+  {
+   "id": "farm",
+   "kind": "module",
+   "title": "farm.py",
+   "file": "orchardscout/farm.py",
+   "line": 1,
+   "summary": "The farm world: a working orchard with detailed trees, ground cover, clutter and structures.",
+   "api": [
+    "FarmConfig",
+    "FarmScene",
+    "make_farm()",
+    "build_scene()"
+   ]
+  },
+  {
+   "id": "farm-world",
+   "kind": "concept",
+   "title": "Farm world",
+   "file": "docs/knowledge/concepts.md",
+   "line": 168,
+   "anchor": "farm-world",
+   "summary": "The most detailed world (`--world farm`, [[farm]], [[treegen]], [[scene]]), on the classic layout of the same seed. Gentle terrain ([[terrain]] `FarmTerrain`: 0-1.5 deg, 5-30 cm relief sampled every…",
+   "text": "The most detailed world (`--world farm`, [[farm]], [[treegen]], [[scene]]), on the classic\nlayout of the same seed. Gentle terrain ([[terrain]] `FarmTerrain`: 0-1.5 deg, 5-30 cm\nrelief sampled every 10 cm, row berms 4-12 cm, wheel ruts 2-6 cm, a drainage ditch in 40 %\nof orchards); soil strips with ragged edges, a gravel track. Procedural trees: trunk with\nroot flare and taper (nominal radius at 0.8 m), 3-6 scaffold branches with secondaries,\ncrowns of 8-260 lumpy leaf clusters with gaps; crown form per planting block (central\nleader, globe, open vase), season per orchard (summer, autumn, bare winter trees with\ntwigs), fruit in half the orchards, low branches in 10 % of trees; size classes as in the\n[[realistic-world]]. Undergrowth (bushes, weed blades, tufts), rocks, pruning debris.\nStructures: boundary on 1-3 sides (stone wall, wooden fence, wire fence, hedge) with a gate,\nshed with tank, fruit bins, tractor, trellis posts with 3 mm wires (20 % of orchards), drip\nlines; hills on the horizon. Every object exists twice: as solids (ellipsoids, tapered\ncapsules, oriented boxes) for collisions and evaluation, and as render meshes (one per\nobject part and class) added with `MjSpec`. Rendered leaf clusters are jittered inwards\nonly, so the visible surface lies inside its solid. `OrchardSim.segmentation()` gives the\nclass of every pixel (sky, ground, trunk, branch, foliage, undergrowth, structure, rock);\nit needs its own renderer without multisampling ([[segmentation-ids-blended-by-multisampling]]).\nRendering costs ~3 ms per frame (camera effects ~20 ms)."
+  },
+  {
+   "id": "farm-world-separate-from-the-realistic-world",
+   "kind": "decision",
+   "title": "Farm world separate from the realistic world",
+   "file": "docs/knowledge/decisions.md",
+   "line": 195,
+   "anchor": "farm-world-separate-from-the-realistic-world",
+   "summary": "Date: 2026-11-27. Decision: the farm world is a third world; `classic` and `realistic` are unchanged.",
+   "text": "- Date: 2026-11-27. Decision: the farm world is a third world; `classic` and `realistic`\n  are unchanged.\n- Why: their results (README) stay reproducible; the farm world can change while it is\n  developed."
+  },
+  {
+   "id": "filters",
+   "kind": "module",
+   "title": "filters.py",
+   "file": "orchardscout/filters.py",
+   "line": 1,
+   "summary": "Image filters: more information per video frame than depth alone.",
+   "api": [
+    "FilterConfig",
+    "FrameInfo",
+    "image_quality()",
+    "vegetation_indices()",
+    "depth_normals()",
+    "vertical_edges()",
+    "parallax_depth()",
+    "FrameAnalyzer"
+   ]
+  },
+  {
+   "id": "filters-too-slow-at-full-resolution",
+   "kind": "failure",
+   "title": "Filters too slow at full resolution",
+   "file": "docs/knowledge/failures.md",
+   "line": 179,
+   "anchor": "filters-too-slow-at-full-resolution",
+   "summary": "Seen in: the first networked smoke run: the labeller took ~250 ms per frame (normals 107 ms, parallax depth 73 ms in float64).",
+   "text": "- Seen in: the first networked smoke run: the labeller took ~250 ms per frame (normals\n  107 ms, parallax depth 73 ms in float64).\n- Status: fixed: half resolution, float32, explicit cross products: ~35 ms."
   },
   {
    "id": "final-totals",
@@ -244,6 +398,19 @@
    "anchor": "gpu-thermal-guard",
    "summary": "Keeps the GPU below 70 C: duty-cycle throttle from 64 C (sleep work x (1/f - 1), f falling to 0.2), pause at 68 C until 60 C. NVML via ctypes, nvidia-smi fallback; refuses to run if it cannot read th…",
    "text": "Keeps the GPU below 70 C: duty-cycle throttle from 64 C (sleep work x (1/f - 1), f falling\nto 0.2), pause at 68 C until 60 C. NVML via ctypes, nvidia-smi fallback; refuses to run if it\ncannot read the temperature. Used by `run_explore.py` and `eval_trunks.py`. With fp32 depth a\nsingle evaluation reached 68 C and paused 11 times; with fp16 it stayed at 56 C. In\n[[thermal]]."
+  },
+  {
+   "id": "ground",
+   "kind": "module",
+   "title": "ground.py",
+   "file": "orchardscout/link/ground.py",
+   "line": 1,
+   "summary": "Ground-station side of the link: receive frames and telemetry, send commands.",
+   "api": [
+    "LinkFrame",
+    "DroneLink",
+    "UdpDroneLink"
+   ]
   },
   {
    "id": "ground-plane-scale",
@@ -359,6 +526,26 @@
    "text": "- Date: 2026-11-26. Commit 4848b17. RTX 2060 SUPER 8 GB, torch 2.7.1+cu128.\n- `check_env.py`: MuJoCo offscreen render 39.7 ms per 640x480 frame. Tests: 35 of 35 pass.\n- Depth network ([[depth]]), 640x480 frame, input 518: fp32 56-60 ms (GTX 1650: 136 ms), fp16\n  26 ms. Median relative difference fp16 vs fp32: 0.04 %, but measured on a random-noise image\n  only.\n- Conclusion: fp16 is 2.1x faster here. Before switching, check on rendered orchard frames that\n  depth, VO and mapping results do not change ([[fp32-depth-on-gtx-1650]])."
   },
   {
+   "id": "hugging-face-downloads-fail-on-this-wi-fi",
+   "kind": "failure",
+   "title": "Hugging Face downloads fail on this Wi-Fi",
+   "file": "docs/knowledge/failures.md",
+   "line": 172,
+   "anchor": "hugging-face-downloads-fail-on-this-wi-fi",
+   "summary": "Seen in: downloading Depth Anything models: \"error decoding response body\", SSL record errors, stalled files.",
+   "text": "- Seen in: downloading Depth Anything models: \"error decoding response body\", SSL record\n  errors, stalled files.\n- Status: worked around: `tools/fetch_model.py` downloads in 32 MB HTTP ranges with\n  retries and checks SHA-256; models go to `D:/Cache/models` and are loaded from there."
+  },
+  {
+   "id": "image-filters",
+   "kind": "concept",
+   "title": "Image filters",
+   "file": "docs/knowledge/concepts.md",
+   "line": 215,
+   "anchor": "image-filters",
+   "summary": "[[filters]], all without extra networks, at half resolution (~35 ms per frame): image quality (variance of the Laplacian, exposure), CLAHE, vegetation indices ExG and ExGR = ExG - ExR (Meyer and Neto…",
+   "text": "[[filters]], all without extra networks, at half resolution (~35 ms per frame): image\nquality (variance of the Laplacian, exposure), CLAHE, vegetation indices ExG and\nExGR = ExG - ExR (Meyer and Neto 2008), surface normals from depth, height above the ground\nper pixel, vertical-edge strength, DIS optical flow with divergence (looming), and\nmotion-parallax depth (flow + odometry motion, midpoint triangulation, only where the\nparallax angle is >= 1 deg). A rule-based labeller combines them: sky; ground (low and\nflat); trunk (vertical, not green, 0.15-1.6 m); foliage / undergrowth (green above / below\n1.45 m); branch (not green, above 1.45 m); rock (low, not flat); structure (the rest). The\nlabels give the voxels their class. Measured in [[filter-evaluation]]."
+  },
+  {
    "id": "information-form-trunk-fusion",
    "kind": "concept",
    "title": "Information form trunk fusion",
@@ -458,6 +645,16 @@
    ]
   },
   {
+   "id": "motion-parallax-depth-kept-as-a-separate-cue",
+   "kind": "decision",
+   "title": "Motion parallax depth kept as a separate cue",
+   "file": "docs/knowledge/decisions.md",
+   "line": 186,
+   "anchor": "motion-parallax-depth-kept-as-a-separate-cue",
+   "summary": "Date: 2026-11-27. Decision: parallax depth from optical flow is computed but not fused into the network depth.",
+   "text": "- Date: 2026-11-27. Decision: parallax depth from optical flow is computed but not fused\n  into the network depth.\n- Why: on a scripted farm flight with the odometry's poses it was less accurate than the\n  network on the same pixels (median relative error 9.3 % vs 5.6 %) and covered 17 % of the\n  pixels ([[filter-evaluation]]).\n- Revisit when: with a longer baseline (keyframes), or for looming obstacles straight ahead."
+  },
+  {
    "id": "mujoco-instead-of-isaac-sim",
    "kind": "decision",
    "title": "MuJoCo instead of Isaac Sim",
@@ -526,6 +723,26 @@
    "anchor": "occupancy-grid",
    "summary": "A 2-D grid at flight height. Every visible point frees the line of sight to it (out to 8 m, where depth is still usable); trunks are the only obstacles. In [[mapping]].",
    "text": "A 2-D grid at flight height. Every visible point frees the line of sight to it (out to 8 m,\nwhere depth is still usable); trunks are the only obstacles. In [[mapping]]."
+  },
+  {
+   "id": "occupancy-voxels-for-the-3-d-map",
+   "kind": "decision",
+   "title": "Occupancy voxels for the 3-D map",
+   "file": "docs/knowledge/decisions.md",
+   "line": 151,
+   "anchor": "occupancy-voxels-for-the-3-d-map",
+   "summary": "Date: 2026-11-27. Decision: log-odds occupancy voxels with projective, min-depth free-space clearing ([[voxel-map]]) rather than a TSDF.",
+   "text": "- Date: 2026-11-27. Decision: log-odds occupancy voxels with projective, min-depth\n  free-space clearing ([[voxel-map]]) rather than a TSDF.\n- Why: the requested output is a world of cubes; occupancy keeps thin branches and wires\n  that a TSDF averages away, and the min-pyramid clearing never erases a surface because\n  of one view through a gap. MonoNav (Simon and Majumdar, ISER 2023) fuses monocular depth\n  into a TSDF for planning; Barbas Laina et al. (2024) use occupancy submaps for forest\n  flight.\n- Revisit when: smooth surfaces are wanted (TSDF / mesh) or the map must scale to many km."
+  },
+  {
+   "id": "offboard-compute-over-a-udp-link",
+   "kind": "decision",
+   "title": "Offboard compute over a UDP link",
+   "file": "docs/knowledge/decisions.md",
+   "line": 139,
+   "anchor": "offboard-compute-over-a-udp-link",
+   "summary": "Date: 2026-11-27. Decision: the drone only streams video and telemetry and flies velocity commands; all models run on a ground computer ([[drone-link]]).",
+   "text": "- Date: 2026-11-27. Decision: the drone only streams video and telemetry and flies\n  velocity commands; all models run on a ground computer ([[drone-link]]).\n- Why: a sub-250 g drone ([[hardware-plan]]) cannot run depth networks; a Tello streams\n  H.264 over Wi-Fi and takes `rc` commands, PX4 / ArduPilot drones take MAVLink set-points\n  from a companion computer. The same ground station then runs on the simulator, a Tello\n  and recorded video. Lockstep mode keeps evaluation reproducible and lets slow models run.\n- Alternatives: MAVLink end to end (pymavlink): later, when a PX4 drone is used; ROS 2:\n  heavy for Windows.\n- Revisit when: a real drone is flown (measure latency, loss, stick-to-velocity gains)."
   },
   {
    "id": "open-problems-in-order",
@@ -675,6 +892,16 @@
    "text": "- Date: 2026-11-26. Commit: 60ba0d4 minus the perfect-pose height fix. Realistic small #0,\n  alley start, perfect depth and pose, wind 2.3 m/s, terrain relief 1.5 m.\n- Explored, 6 / 6 rows, length +0.04 %, width -0.8 %, 0 contacts, 100 % coverage, 133 m.\n  Tree classes: 51 of 95 trees classified, all 51 correct; 39 mapped trees unclassified.\n  Hazards: 91 % of the obstacles passed within 3 m detected, but only 18 % of hazard cells\n  on obstacles ([[perfect-pose-on-uneven-ground]], fixed).\n- Timing: mapping 86 ms per frame, 80 ms of it the hazard grid; rewritten with a local\n  window: 36 ms."
   },
   {
+   "id": "renderer-freed-on-the-wrong-thread",
+   "kind": "failure",
+   "title": "Renderer freed on the wrong thread",
+   "file": "docs/knowledge/failures.md",
+   "line": 155,
+   "anchor": "renderer-freed-on-the-wrong-thread",
+   "summary": "Seen in: the link loopback test: Windows access violation in `Renderer.__del__`.",
+   "text": "- Seen in: the link loopback test: Windows access violation in `Renderer.__del__`.\n- Cause: the simulated drone ran (and created its OpenGL context) in a worker thread; the\n  renderer was garbage-collected on the main thread.\n- Status: fixed in the test: `sim.close()` on the thread that rendered. The drone process\n  renders on its main thread."
+  },
+  {
    "id": "rising-ground",
    "kind": "concept",
    "title": "Rising ground",
@@ -715,6 +942,16 @@
    "text": "Spacing comes only from trunks seen within 4 m over a short window (about 12 s), where depth is\naccurate. Until enough of these samples exist, nothing uses a spacing at all, and the explorer\nturns full circles to collect them. Single-frame estimates were 8-16 % short in wide alleys.\nSee [[short-row-spacing-in-wide-alleys]] and [[held-out-round-1-failures]]. In [[mapping]] and\n[[size_estimation]]."
   },
   {
+   "id": "rule-based-labels-before-a-learned-segmentation",
+   "kind": "decision",
+   "title": "Rule based labels before a learned segmentation",
+   "file": "docs/knowledge/decisions.md",
+   "line": 177,
+   "anchor": "rule-based-labels-before-a-learned-segmentation",
+   "summary": "Date: 2026-11-27. Decision: classes for the voxels come from simple rules over the image filters ([[image-filters]]), not a network.",
+   "text": "- Date: 2026-11-27. Decision: classes for the voxels come from simple rules over the image\n  filters ([[image-filters]]), not a network.\n- Why: no labelled orchard footage; rules carry over to any camera and can be measured\n  against the simulator's per-pixel truth. SAM 3 / EfficientSAM3 (text-prompted\n  segmentation, 2025-26) are the candidates to label real footage or distil a small model.\n- Revisit when: real labelled frames exist, or trunk IoU must exceed what rules give."
+  },
+  {
    "id": "safety-layer-and-stall-watchdog",
    "kind": "concept",
    "title": "Safety layer and stall watchdog",
@@ -738,6 +975,20 @@
    ]
   },
   {
+   "id": "scene",
+   "kind": "module",
+   "title": "scene.py",
+   "file": "orchardscout/scene.py",
+   "line": 1,
+   "summary": "Scene objects of the farm world as solids with semantic classes, plus render meshes.",
+   "api": [
+    "Solids",
+    "MeshBuilder",
+    "MeshPart",
+    "sample_surface()"
+   ]
+  },
+  {
    "id": "script:build_writeup",
    "kind": "script",
    "title": "build_writeup.py",
@@ -758,6 +1009,17 @@
    "api": []
   },
   {
+   "id": "script:eval_3d",
+   "kind": "script",
+   "title": "eval_3d.py",
+   "file": "scripts/eval_3d.py",
+   "line": 1,
+   "summary": "Evaluate the 3-D voxel map on a scripted flight through a farm-world orchard.",
+   "api": [
+    "clear_route()"
+   ]
+  },
+  {
    "id": "script:eval_depth",
    "kind": "script",
    "title": "eval_depth.py",
@@ -768,6 +1030,15 @@
     "error_image()",
     "summarise()"
    ]
+  },
+  {
+   "id": "script:eval_filters",
+   "kind": "script",
+   "title": "eval_filters.py",
+   "file": "scripts/eval_filters.py",
+   "line": 1,
+   "summary": "Measure the image filters against simulator truth on a scripted farm-world flight.",
+   "api": []
   },
   {
    "id": "script:eval_mapping",
@@ -798,6 +1069,17 @@
    "summary": "Evaluate visual odometry on a scripted flight through the orchard.",
    "api": [
     "yaw_of()"
+   ]
+  },
+  {
+   "id": "script:ground_station",
+   "kind": "script",
+   "title": "ground_station.py",
+   "file": "scripts/ground_station.py",
+   "line": 1,
+   "summary": "The ground station: receives the drone's video, runs every model, flies the drone.",
+   "api": [
+    "open_link()"
    ]
   },
   {
@@ -838,6 +1120,28 @@
    ]
   },
   {
+   "id": "script:run_networked",
+   "kind": "script",
+   "title": "run_networked.py",
+   "file": "scripts/run_networked.py",
+   "line": 1,
+   "summary": "One autonomous flight with the drone and the ground station as two processes on a UDP link, then the scores (orchard size, contacts, link latency, 3-D map).",
+   "api": [
+    "free_port()",
+    "collision_events()",
+    "evaluate()"
+   ]
+  },
+  {
+   "id": "script:sim_drone",
+   "kind": "script",
+   "title": "sim_drone.py",
+   "file": "scripts/sim_drone.py",
+   "line": 1,
+   "summary": "The simulated drone as a separate process: streams video and telemetry over UDP to a ground station and flies the commands it gets back (see :mod:`orchardscout.link`).",
+   "api": []
+  },
+  {
    "id": "script:summarize",
    "kind": "script",
    "title": "summarize.py",
@@ -849,6 +1153,39 @@
    ]
   },
   {
+   "id": "script:summarize_net",
+   "kind": "script",
+   "title": "summarize_net.py",
+   "file": "scripts/summarize_net.py",
+   "line": 1,
+   "summary": "Table of networked flights (``run_networked.py`` results) as Markdown.",
+   "api": [
+    "row()"
+   ]
+  },
+  {
+   "id": "script:sweep_voxels",
+   "kind": "script",
+   "title": "sweep_voxels.py",
+   "file": "scripts/sweep_voxels.py",
+   "line": 1,
+   "summary": "Replay frames dumped by ``eval_3d.py --dump`` into voxel maps with different settings and score each against the truth, to tune the 3-D map without flying again.",
+   "api": [
+    "load()",
+    "run()"
+   ]
+  },
+  {
+   "id": "scripted-route-through-obstacles",
+   "kind": "failure",
+   "title": "Scripted route through obstacles",
+   "file": "docs/knowledge/failures.md",
+   "line": 163,
+   "anchor": "scripted-route-through-obstacles",
+   "summary": "Seen in: the first `eval_3d.py` runs in the farm world: the lawnmower route ran into an alley bush and the harness pushed against it for 1000+ steps.",
+   "text": "- Seen in: the first `eval_3d.py` runs in the farm world: the lawnmower route ran into an\n  alley bush and the harness pushed against it for 1000+ steps.\n- Cause: the route ignores clutter; smoothing then undid most of a 1 m sidestep.\n- Status: fixed (f776187): the harness shifts route points around obstacles (layout\n  clearance at flight height), spreads each shift before smoothing, and stops after 100\n  steps without progress."
+  },
+  {
    "id": "seed-registry",
    "kind": "experiment",
    "title": "Seed registry",
@@ -857,6 +1194,16 @@
    "anchor": "seed-registry",
    "summary": "Orchard ids are `<size> #<seed>`. Used so far (development or held out): small 0-8, medium 0-7, large 0-3. Fresh held-out orchards must use new seeds: small 9 and up, medium 8 and up, large 4 and up.…",
    "text": "Orchard ids are `<size> #<seed>`. Used so far (development or held out): small 0-8,\nmedium 0-7, large 0-3. Fresh held-out orchards must use new seeds: small 9 and up,\nmedium 8 and up, large 4 and up. Update this list after every round. See\n[[freeze-before-held-out-runs]]."
+  },
+  {
+   "id": "segmentation-ids-blended-by-multisampling",
+   "kind": "failure",
+   "title": "Segmentation ids blended by multisampling",
+   "file": "docs/knowledge/failures.md",
+   "line": 147,
+   "anchor": "segmentation-ids-blended-by-multisampling",
+   "summary": "Seen in: first farm-world segmentation render: ids beyond the number of geoms (IndexError in MuJoCo's renderer).",
+   "text": "- Seen in: first farm-world segmentation render: ids beyond the number of geoms\n  (IndexError in MuJoCo's renderer).\n- Cause: the offscreen buffer uses 4x multisampling; edge pixels average the id colours.\n- Status: fixed (d2937d8): `segmentation()` uses its own renderer created with\n  `offsamples = 0`."
   },
   {
    "id": "shadow-acne-on-the-height-field",
@@ -894,7 +1241,20 @@
     "StepResult",
     "build_scene_xml()",
     "OrchardSim",
+    "farm()",
     "realistic()"
+   ]
+  },
+  {
+   "id": "sim_drone",
+   "kind": "module",
+   "title": "sim_drone.py",
+   "file": "orchardscout/link/sim_drone.py",
+   "line": 1,
+   "summary": "The simulated drone as a network peer: it streams its camera and telemetry over UDP and flies the velocity commands that come back, like a real drone with a Wi-Fi link.",
+   "api": [
+    "SimDroneConfig",
+    "SimDroneServer"
    ]
   },
   {
@@ -954,6 +1314,18 @@
    "text": "- Decision: correct drift with orchard structure ([[row-compass]], [[row-lattice]],\n  [[landmark-re-sighting]]) rather than a pose graph.\n- Why: cheap, local and robust to look-alike trees. Limit: fails once drift exceeds half a row\n  spacing ([[edge-drift-on-long-flights]]).\n- Revisit when: working on the large orchards; re-seen rows are the natural loop-closure\n  constraint."
   },
   {
+   "id": "tello",
+   "kind": "module",
+   "title": "tello.py",
+   "file": "orchardscout/link/tello.py",
+   "line": 1,
+   "summary": "DJI / Ryze Tello over its Wi-Fi SDK (2.0): video, state and ``rc`` velocity commands.",
+   "api": [
+    "tello_intrinsics()",
+    "TelloLink"
+   ]
+  },
+  {
    "id": "terrain",
    "kind": "module",
    "title": "terrain.py",
@@ -961,7 +1333,8 @@
    "line": 1,
    "summary": "Uneven ground for the realistic orchard: a gentle hillside with rolling relief and bumps.",
    "api": [
-    "Terrain"
+    "Terrain",
+    "FarmTerrain"
    ]
   },
   {
@@ -981,6 +1354,41 @@
     "test_safety_layer_backs_away_from_a_close_trunk()",
     "test_near_tree_cost_keeps_paths_in_the_alley_centre()",
     "test_bump_when_commanding_forward_without_moving()"
+   ]
+  },
+  {
+   "id": "test:test_farm",
+   "kind": "test",
+   "title": "test_farm.py",
+   "file": "tests/test_farm.py",
+   "line": 1,
+   "summary": "Farm world: deterministic generation, solids, meshes, terrain marks, segmentation.",
+   "api": [
+    "farm()",
+    "test_same_rows_and_trunks_as_classic()",
+    "test_deterministic_scene()",
+    "test_trunk_solid_and_alley_clearance()",
+    "test_flight_band_is_below_the_canopy()",
+    "test_tree_measure_radius_and_foliage_inside_solids()",
+    "test_solids_shapes()",
+    "test_mesh_surface_sampling_density()",
+    "test_farm_terrain_marks_and_roundtrip()",
+    "test_farm_sim_segmentation_and_collision()"
+   ]
+  },
+  {
+   "id": "test:test_filters",
+   "kind": "test",
+   "title": "test_filters.py",
+   "file": "tests/test_filters.py",
+   "line": 1,
+   "summary": "Image filters: vegetation indices, normals, motion-parallax depth, labels, quality.",
+   "api": [
+    "test_vegetation_index_separates_leaves_from_bark()",
+    "test_normals_of_a_ground_plane_point_up()",
+    "test_parallax_depth_recovers_a_wall()",
+    "test_quality_flags_blur()",
+    "test_labels_ground_sky_and_green_canopy()"
    ]
   },
   {
@@ -1016,6 +1424,21 @@
     "test_hazard_fades_when_the_place_is_seen_clear()",
     "test_points_near_trunk_detections_are_left_to_the_trunk_map()",
     "test_rising_ground_is_not_a_hazard_but_a_bush_on_it_is()"
+   ]
+  },
+  {
+   "id": "test:test_link",
+   "kind": "test",
+   "title": "test_link.py",
+   "file": "tests/test_link.py",
+   "line": 1,
+   "summary": "Drone link: framing, loss emulation, and a short lockstep flight over UDP loopback.",
+   "api": [
+    "test_fragment_and_reassemble_in_any_order()",
+    "test_a_lost_fragment_loses_the_frame()",
+    "test_json_messages_and_loss_rate()",
+    "test_jpeg_codec_roundtrip()",
+    "test_lockstep_flight_over_loopback()"
    ]
   },
   {
@@ -1162,6 +1585,23 @@
    ]
   },
   {
+   "id": "test:test_voxels",
+   "kind": "test",
+   "title": "test_voxels.py",
+   "file": "tests/test_voxels.py",
+   "line": 1,
+   "summary": "3-D voxel map: hits, free-space clearing, thin structures, exports.",
+   "api": [
+    "wall_depth()",
+    "test_wall_is_mapped_and_cleared_when_it_moves()",
+    "test_thin_pole_survives_views_through_the_gaps()",
+    "test_colours_and_classes_are_kept()",
+    "test_cube_mesh_drops_shared_faces_and_files_are_written()",
+    "test_scores_count_ground_and_objects()",
+    "test_trunk_columns_replace_smeared_trunk_voxels()"
+   ]
+  },
+  {
    "id": "textures",
    "kind": "module",
    "title": "textures.py",
@@ -1174,8 +1614,15 @@
     "soil()",
     "bark()",
     "leaves()",
+    "leaves_autumn()",
+    "hedge()",
+    "stone()",
+    "wood()",
+    "metal()",
+    "gravel()",
     "to_png()",
-    "make_textures()"
+    "make_textures()",
+    "make_farm_textures()"
    ]
   },
   {
@@ -1205,6 +1652,23 @@
    "text": "- Seen in: realism_v1: the in-process guard (pause at 68 C, reads every 0.5 s) read 69 C\n  four times; the watchdog (67 C, 0.25 s) read 69 C once. Never 70 C.\n- Cause: with three camera runs and one other on the GPU, the core temperature rises more\n  than 2 C between reads; one step of work cannot be interrupted.\n- Status: guard now throttles from 62 C and pauses at 66 C (cb523d0); `tools/gpu_watchdog.py`\n  suspends all runs at 65 C (resumes at 58 C). With four runs the GPU then cycles between 58\n  and 65 C and runs at about half speed. Run at most two camera runs at once, or cap board\n  power (`nvidia-smi -pl 125`, administrator)."
   },
   {
+   "id": "transport",
+   "kind": "module",
+   "title": "transport.py",
+   "file": "orchardscout/link/transport.py",
+   "line": 1,
+   "summary": "UDP framing for the link, and a Wi-Fi emulator on the sending side.",
+   "api": [
+    "fragment()",
+    "pack_json()",
+    "parse()",
+    "Reassembler",
+    "NetEmConfig",
+    "Sender",
+    "udp_socket()"
+   ]
+  },
+  {
    "id": "tree-classes-by-trunk-diameter",
    "kind": "decision",
    "title": "Tree classes by trunk diameter",
@@ -1223,6 +1687,21 @@
    "anchor": "tree-size-classes",
    "summary": "Classes by trunk diameter: small < 14 cm <= medium < 24 cm <= large ([[trees]]). A planted orchard has a main class, sometimes a second block of another class, young replants (8 %) and old survivors…",
    "text": "Classes by trunk diameter: small < 14 cm <= medium < 24 cm <= large ([[trees]]). A planted\norchard has a main class, sometimes a second block of another class, young replants (8 %)\nand old survivors (4 %). The agent measures diameters ([[trunk-diameter-from-the-image]]),\nkeeps up to 60 samples per landmark within 4 m, and classifies the median of at least 3."
+  },
+  {
+   "id": "treegen",
+   "kind": "module",
+   "title": "treegen.py",
+   "file": "orchardscout/treegen.py",
+   "line": 1,
+   "summary": "Procedural fruit trees for the farm world: trunk, scaffold branches, leaf clusters, fruit.",
+   "api": [
+    "TreeParams",
+    "Tube",
+    "TreeGeometry",
+    "trunk_radius_at()",
+    "build_tree()"
+   ]
   },
   {
    "id": "trees",
@@ -1290,6 +1769,17 @@
    "text": "- Seen in: large #0 camera only, second attempt: 10 s in contact with a tree.\n- Cause: unknown; only the number of contact steps was logged.\n- Status: `explorer-v2` logs every contact with its time and duration; none in 42 runs."
   },
   {
+   "id": "video_file",
+   "kind": "module",
+   "title": "video_file.py",
+   "file": "orchardscout/link/video_file.py",
+   "line": 1,
+   "summary": "A recorded video as a frame source (e.g. the phone video test): frames only, no commands.",
+   "api": [
+    "VideoFileLink"
+   ]
+  },
+  {
    "id": "visual-odometry",
    "kind": "concept",
    "title": "Visual odometry",
@@ -1343,9 +1833,38 @@
    "anchor": "vo-on-a-scripted-flight",
    "summary": "Script: `eval_vo.py --size medium --seed 2 --alleys 3` ([[script:eval_vo]]), 171 m, no map-based correction.",
    "text": "- Script: `eval_vo.py --size medium --seed 2 --alleys 3` ([[script:eval_vo]]), 171 m, no\n  map-based correction.\n- Network depth: ATE 0.58 m, final error 0.30 m, heading error 1.7 deg. Simulator depth: 0.10 m\n  / 0.18 m / 0.1 deg. See [[visual-odometry]]."
+  },
+  {
+   "id": "voxel-map",
+   "kind": "concept",
+   "title": "Voxel map",
+   "file": "docs/knowledge/concepts.md",
+   "line": 189,
+   "anchor": "voxel-map",
+   "summary": "The 3-D map ([[voxels]]): a probabilistic occupancy map in log-odds (OctoMap-style) at 10 cm, in blocks of 8^3 voxels allocated on first hit, with mean colour and class votes per voxel. Hits: depth p…",
+   "text": "The 3-D map ([[voxels]]): a probabilistic occupancy map in log-odds (OctoMap-style) at\n10 cm, in blocks of 8^3 voxels allocated on first hit, with mean colour and class votes per\nvoxel. Hits: depth points within 7 m, one update per voxel per frame, weighted down from\n1 at 3 m to 0.3 at 7 m (monocular depth error grows with range). Free space, projective (as\nin nvblox / supereight): every voxel ever hit that lies in the frustum is projected and\ncompared with the minimum depth over the pixels it covers (a min-pyramid picks the level\nmatching its footprint); it is cleared only if all of them see beyond it by max(0.2 m, 8 %\nof the depth). A thin pole survives views through the gaps around it (test). Occupied:\nlog-odds >= 1.2 after >= 2 frames with a hit (one frame's depth is never enough). The map\nframe is the agent's: z is height above the local ground, because the odometry holds the\ncamera at the flight height ([[visual-odometry]]). Integration ~25 ms per frame. Outputs\n([[export3d]]): an HTML viewer of cubes coloured by height (or camera colour, or class),\nGLB and PLY cube meshes, a still render. Scored with [[3-d-map-scores]]."
+  },
+  {
+   "id": "voxels",
+   "kind": "module",
+   "title": "voxels.py",
+   "file": "orchardscout/voxels.py",
+   "line": 1,
+   "summary": "3-D voxel map of the orchard, built from the drone's video: occupancy, colour and class.",
+   "api": [
+    "VoxelConfig",
+    "VoxelCloud",
+    "VoxelMap",
+    "with_trunk_columns()"
+   ]
   }
  ],
  "edges": [
+  {
+   "src": "3-d-map-scores",
+   "dst": "eval3d",
+   "kind": "link"
+  },
   {
    "src": "agent",
    "dst": "hazards",
@@ -1377,6 +1896,11 @@
    "kind": "imports"
   },
   {
+   "src": "agent",
+   "dst": "voxels",
+   "kind": "imports"
+  },
+  {
    "src": "bump-detection",
    "dst": "explore",
    "kind": "link"
@@ -1395,6 +1919,16 @@
    "src": "control",
    "dst": "geometry",
    "kind": "imports"
+  },
+  {
+   "src": "depth-anything-3-bends-the-near-ground",
+   "dst": "depth-anything-3-not-adopted-for-now",
+   "kind": "link"
+  },
+  {
+   "src": "depth-anything-3-not-adopted-for-now",
+   "dst": "real-video-test",
+   "kind": "link"
   },
   {
    "src": "depth-evaluation",
@@ -1427,6 +1961,46 @@
    "kind": "link"
   },
   {
+   "src": "drone-link",
+   "dst": "ground",
+   "kind": "link"
+  },
+  {
+   "src": "drone-link",
+   "dst": "offboard-compute-over-a-udp-link",
+   "kind": "link"
+  },
+  {
+   "src": "drone-link",
+   "dst": "script:ground_station",
+   "kind": "link"
+  },
+  {
+   "src": "drone-link",
+   "dst": "script:run_networked",
+   "kind": "link"
+  },
+  {
+   "src": "drone-link",
+   "dst": "script:sim_drone",
+   "kind": "link"
+  },
+  {
+   "src": "drone-link",
+   "dst": "sim_drone",
+   "kind": "link"
+  },
+  {
+   "src": "drone-link",
+   "dst": "tello",
+   "kind": "link"
+  },
+  {
+   "src": "drone-link",
+   "dst": "transport",
+   "kind": "link"
+  },
+  {
    "src": "early-stop-when-trunks-are-out-of-range",
    "dst": "frontier-exploration",
    "kind": "link"
@@ -1440,6 +2014,11 @@
    "src": "edge-drift-on-long-flights",
    "dst": "row-lattice",
    "kind": "link"
+  },
+  {
+   "src": "eval3d",
+   "dst": "scene",
+   "kind": "imports"
   },
   {
    "src": "expected-on-real-footage",
@@ -1485,6 +2064,66 @@
    "src": "explorer-v2-comparison",
    "dst": "frozen-code-is-the-reported-reference",
    "kind": "link"
+  },
+  {
+   "src": "export3d",
+   "dst": "scene",
+   "kind": "imports"
+  },
+  {
+   "src": "export3d",
+   "dst": "voxels",
+   "kind": "imports"
+  },
+  {
+   "src": "farm",
+   "dst": "scene",
+   "kind": "imports"
+  },
+  {
+   "src": "farm",
+   "dst": "terrain",
+   "kind": "imports"
+  },
+  {
+   "src": "farm",
+   "dst": "treegen",
+   "kind": "imports"
+  },
+  {
+   "src": "farm-world",
+   "dst": "farm",
+   "kind": "link"
+  },
+  {
+   "src": "farm-world",
+   "dst": "realistic-world",
+   "kind": "link"
+  },
+  {
+   "src": "farm-world",
+   "dst": "scene",
+   "kind": "link"
+  },
+  {
+   "src": "farm-world",
+   "dst": "segmentation-ids-blended-by-multisampling",
+   "kind": "link"
+  },
+  {
+   "src": "farm-world",
+   "dst": "terrain",
+   "kind": "link"
+  },
+  {
+   "src": "farm-world",
+   "dst": "treegen",
+   "kind": "link"
+  },
+  {
+   "src": "filters",
+   "dst": "scene",
+   "kind": "imports"
   },
   {
    "src": "final-totals",
@@ -1560,6 +2199,16 @@
    "src": "gpu-thermal-guard",
    "dst": "script:run_explore",
    "kind": "mentions"
+  },
+  {
+   "src": "ground",
+   "dst": "codec",
+   "kind": "imports"
+  },
+  {
+   "src": "ground",
+   "dst": "transport",
+   "kind": "imports"
   },
   {
    "src": "ground-plane-scale",
@@ -1655,6 +2304,11 @@
    "src": "home-pc-benchmark",
    "dst": "script:check_env",
    "kind": "mentions"
+  },
+  {
+   "src": "image-filters",
+   "dst": "filters",
+   "kind": "link"
   },
   {
    "src": "information-form-trunk-fusion",
@@ -1822,9 +2476,29 @@
    "kind": "link"
   },
   {
+   "src": "occupancy-voxels-for-the-3-d-map",
+   "dst": "voxel-map",
+   "kind": "link"
+  },
+  {
+   "src": "offboard-compute-over-a-udp-link",
+   "dst": "drone-link",
+   "kind": "link"
+  },
+  {
+   "src": "offboard-compute-over-a-udp-link",
+   "dst": "hardware-plan",
+   "kind": "link"
+  },
+  {
    "src": "open-problems-in-order",
    "dst": "low-branch-contacts",
    "kind": "link"
+  },
+  {
+   "src": "orchard",
+   "dst": "farm",
+   "kind": "imports"
   },
   {
    "src": "orchard",
@@ -1977,6 +2651,11 @@
    "kind": "link"
   },
   {
+   "src": "rule-based-labels-before-a-learned-segmentation",
+   "dst": "image-filters",
+   "kind": "link"
+  },
+  {
    "src": "safety-layer-and-stall-watchdog",
    "dst": "agent",
    "kind": "link"
@@ -2007,6 +2686,56 @@
    "kind": "imports"
   },
   {
+   "src": "script:eval_3d",
+   "dst": "agent",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_3d",
+   "dst": "control",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_3d",
+   "dst": "depth",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_3d",
+   "dst": "eval3d",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_3d",
+   "dst": "export3d",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_3d",
+   "dst": "geometry",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_3d",
+   "dst": "metrics",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_3d",
+   "dst": "orchard",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_3d",
+   "dst": "sim",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_3d",
+   "dst": "thermal",
+   "kind": "imports"
+  },
+  {
    "src": "script:eval_depth",
    "dst": "depth",
    "kind": "imports"
@@ -2034,6 +2763,51 @@
   {
    "src": "script:eval_depth",
    "dst": "viz",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_filters",
+   "dst": "agent",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_filters",
+   "dst": "control",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_filters",
+   "dst": "depth",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_filters",
+   "dst": "filters",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_filters",
+   "dst": "geometry",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_filters",
+   "dst": "orchard",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_filters",
+   "dst": "scene",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_filters",
+   "dst": "sim",
+   "kind": "imports"
+  },
+  {
+   "src": "script:eval_filters",
+   "dst": "thermal",
    "kind": "imports"
   },
   {
@@ -2172,6 +2946,61 @@
    "kind": "imports"
   },
   {
+   "src": "script:ground_station",
+   "dst": "agent",
+   "kind": "imports"
+  },
+  {
+   "src": "script:ground_station",
+   "dst": "depth",
+   "kind": "imports"
+  },
+  {
+   "src": "script:ground_station",
+   "dst": "explore",
+   "kind": "imports"
+  },
+  {
+   "src": "script:ground_station",
+   "dst": "export3d",
+   "kind": "imports"
+  },
+  {
+   "src": "script:ground_station",
+   "dst": "filters",
+   "kind": "imports"
+  },
+  {
+   "src": "script:ground_station",
+   "dst": "ground",
+   "kind": "imports"
+  },
+  {
+   "src": "script:ground_station",
+   "dst": "tello",
+   "kind": "imports"
+  },
+  {
+   "src": "script:ground_station",
+   "dst": "thermal",
+   "kind": "imports"
+  },
+  {
+   "src": "script:ground_station",
+   "dst": "trees",
+   "kind": "imports"
+  },
+  {
+   "src": "script:ground_station",
+   "dst": "video_file",
+   "kind": "imports"
+  },
+  {
+   "src": "script:ground_station",
+   "dst": "viz",
+   "kind": "imports"
+  },
+  {
    "src": "script:render_orchard",
    "dst": "orchard",
    "kind": "imports"
@@ -2237,6 +3066,66 @@
    "kind": "imports"
   },
   {
+   "src": "script:run_networked",
+   "dst": "eval3d",
+   "kind": "imports"
+  },
+  {
+   "src": "script:run_networked",
+   "dst": "metrics",
+   "kind": "imports"
+  },
+  {
+   "src": "script:run_networked",
+   "dst": "orchard",
+   "kind": "imports"
+  },
+  {
+   "src": "script:sim_drone",
+   "dst": "eval3d",
+   "kind": "imports"
+  },
+  {
+   "src": "script:sim_drone",
+   "dst": "orchard",
+   "kind": "imports"
+  },
+  {
+   "src": "script:sim_drone",
+   "dst": "sim",
+   "kind": "imports"
+  },
+  {
+   "src": "script:sim_drone",
+   "dst": "sim_drone",
+   "kind": "imports"
+  },
+  {
+   "src": "script:sim_drone",
+   "dst": "transport",
+   "kind": "imports"
+  },
+  {
+   "src": "script:sweep_voxels",
+   "dst": "eval3d",
+   "kind": "imports"
+  },
+  {
+   "src": "script:sweep_voxels",
+   "dst": "masks",
+   "kind": "imports"
+  },
+  {
+   "src": "script:sweep_voxels",
+   "dst": "voxels",
+   "kind": "imports"
+  },
+  {
+   "src": "scripted-route-through-obstacles",
+   "dst": "script:eval_3d",
+   "kind": "mentions"
+  },
+  {
    "src": "seed-registry",
    "dst": "freeze-before-held-out-runs",
    "kind": "link"
@@ -2259,6 +3148,21 @@
   {
    "src": "sim",
    "dst": "orchard",
+   "kind": "imports"
+  },
+  {
+   "src": "sim",
+   "dst": "scene",
+   "kind": "imports"
+  },
+  {
+   "src": "sim_drone",
+   "dst": "codec",
+   "kind": "imports"
+  },
+  {
+   "src": "sim_drone",
+   "dst": "transport",
    "kind": "imports"
   },
   {
@@ -2302,6 +3206,16 @@
    "kind": "link"
   },
   {
+   "src": "tello",
+   "dst": "codec",
+   "kind": "imports"
+  },
+  {
+   "src": "tello",
+   "dst": "ground",
+   "kind": "imports"
+  },
+  {
    "src": "test:test_explore",
    "dst": "explore",
    "kind": "imports"
@@ -2309,6 +3223,46 @@
   {
    "src": "test:test_explore",
    "dst": "mapping",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_farm",
+   "dst": "orchard",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_farm",
+   "dst": "scene",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_farm",
+   "dst": "sim",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_farm",
+   "dst": "terrain",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_farm",
+   "dst": "treegen",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_filters",
+   "dst": "filters",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_filters",
+   "dst": "geometry",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_filters",
+   "dst": "scene",
    "kind": "imports"
   },
   {
@@ -2329,6 +3283,36 @@
   {
    "src": "test:test_hazards",
    "dst": "mapping",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_link",
+   "dst": "codec",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_link",
+   "dst": "ground",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_link",
+   "dst": "orchard",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_link",
+   "dst": "sim",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_link",
+   "dst": "sim_drone",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_link",
+   "dst": "transport",
    "kind": "imports"
   },
   {
@@ -2477,6 +3461,31 @@
    "kind": "imports"
   },
   {
+   "src": "test:test_voxels",
+   "dst": "eval3d",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_voxels",
+   "dst": "export3d",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_voxels",
+   "dst": "geometry",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_voxels",
+   "dst": "scene",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_voxels",
+   "dst": "voxels",
+   "kind": "imports"
+  },
+  {
    "src": "tree-classes-by-trunk-diameter",
    "dst": "trees",
    "kind": "link"
@@ -2537,6 +3546,11 @@
    "kind": "imports"
   },
   {
+   "src": "video_file",
+   "dst": "ground",
+   "kind": "imports"
+  },
+  {
    "src": "visual-odometry",
    "dst": "vo",
    "kind": "link"
@@ -2559,6 +3573,26 @@
   {
    "src": "vo-on-a-scripted-flight",
    "dst": "visual-odometry",
+   "kind": "link"
+  },
+  {
+   "src": "voxel-map",
+   "dst": "3-d-map-scores",
+   "kind": "link"
+  },
+  {
+   "src": "voxel-map",
+   "dst": "export3d",
+   "kind": "link"
+  },
+  {
+   "src": "voxel-map",
+   "dst": "visual-odometry",
+   "kind": "link"
+  },
+  {
+   "src": "voxel-map",
+   "dst": "voxels",
    "kind": "link"
   }
  ]

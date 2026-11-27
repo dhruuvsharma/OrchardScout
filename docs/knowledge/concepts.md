@@ -164,3 +164,79 @@ When the explorer has commanded at least 0.4 m/s forward for 0.5 s and the odome
 less than a quarter of that, the drone is pressing against something the camera did not map
 (or placed too far). A hazard goes 0.4 m ahead, the drone backs off for 0.8 s and replans.
 No new sensor. In [[explore]]; results in [[realism-v3]]; see [[low-branch-contacts]].
+
+## Farm world
+
+The most detailed world (`--world farm`, [[farm]], [[treegen]], [[scene]]), on the classic
+layout of the same seed. Gentle terrain ([[terrain]] `FarmTerrain`: 0-1.5 deg, 5-30 cm
+relief sampled every 10 cm, row berms 4-12 cm, wheel ruts 2-6 cm, a drainage ditch in 40 %
+of orchards); soil strips with ragged edges, a gravel track. Procedural trees: trunk with
+root flare and taper (nominal radius at 0.8 m), 3-6 scaffold branches with secondaries,
+crowns of 8-260 lumpy leaf clusters with gaps; crown form per planting block (central
+leader, globe, open vase), season per orchard (summer, autumn, bare winter trees with
+twigs), fruit in half the orchards, low branches in 10 % of trees; size classes as in the
+[[realistic-world]]. Undergrowth (bushes, weed blades, tufts), rocks, pruning debris.
+Structures: boundary on 1-3 sides (stone wall, wooden fence, wire fence, hedge) with a gate,
+shed with tank, fruit bins, tractor, trellis posts with 3 mm wires (20 % of orchards), drip
+lines; hills on the horizon. Every object exists twice: as solids (ellipsoids, tapered
+capsules, oriented boxes) for collisions and evaluation, and as render meshes (one per
+object part and class) added with `MjSpec`. Rendered leaf clusters are jittered inwards
+only, so the visible surface lies inside its solid. `OrchardSim.segmentation()` gives the
+class of every pixel (sky, ground, trunk, branch, foliage, undergrowth, structure, rock);
+it needs its own renderer without multisampling ([[segmentation-ids-blended-by-multisampling]]).
+Rendering costs ~3 ms per frame (camera effects ~20 ms).
+
+## Voxel map
+
+The 3-D map ([[voxels]]): a probabilistic occupancy map in log-odds (OctoMap-style) at
+10 cm, in blocks of 8^3 voxels allocated on first hit, with mean colour and class votes per
+voxel. Hits: depth points within 7 m, one update per voxel per frame, weighted down from
+1 at 3 m to 0.3 at 7 m (monocular depth error grows with range). Free space, projective (as
+in nvblox / supereight): every voxel ever hit that lies in the frustum is projected and
+compared with the minimum depth over the pixels it covers (a min-pyramid picks the level
+matching its footprint); it is cleared only if all of them see beyond it by max(0.2 m, 8 %
+of the depth). A thin pole survives views through the gaps around it (test). Occupied:
+log-odds >= 1.2 after >= 2 frames with a hit (one frame's depth is never enough). The map
+frame is the agent's: z is height above the local ground, because the odometry holds the
+camera at the flight height ([[visual-odometry]]). Integration ~25 ms per frame. Outputs
+([[export3d]]): an HTML viewer of cubes coloured by height (or camera colour, or class),
+GLB and PLY cube meshes, a still render. Scored with [[3-d-map-scores]].
+
+## 3-D map scores
+
+[[eval3d]]: precision@d = share of map voxels within d of a true surface (any true surface,
+seen or not); recall@d = share of the true surface voxels the camera saw (ground-truth
+depth along the true trajectory, same 7 m range) with a map voxel within d; F-score; per
+class. Frame convention: world x, y and height above the terrain, matching the agent's
+terrain-following map; on slopes this alone puts distant ground up to ~0.2 m off (1.5 deg
+at 7 m), so ground precision is a little pessimistic. Farm world only (truth sampled from
+the render meshes at 4 cm).
+
+## Image filters
+
+[[filters]], all without extra networks, at half resolution (~35 ms per frame): image
+quality (variance of the Laplacian, exposure), CLAHE, vegetation indices ExG and
+ExGR = ExG - ExR (Meyer and Neto 2008), surface normals from depth, height above the ground
+per pixel, vertical-edge strength, DIS optical flow with divergence (looming), and
+motion-parallax depth (flow + odometry motion, midpoint triangulation, only where the
+parallax angle is >= 1 deg). A rule-based labeller combines them: sky; ground (low and
+flat); trunk (vertical, not green, 0.15-1.6 m); foliage / undergrowth (green above / below
+1.45 m); branch (not green, above 1.45 m); rock (low, not flat); structure (the rest). The
+labels give the voxels their class. Measured in [[filter-evaluation]].
+
+## Drone link
+
+[[transport]], [[sim_drone]], [[ground]], [[tello]]: the drone streams its camera and telemetry over UDP to a ground station that runs
+every model and sends body-frame velocity commands back ([[offboard-compute-over-a-udp-link]]).
+Video: H.264 (x264 ultrafast, zerolatency, no B-frames, key frame every 10 frames, 2.5
+Mbit/s; PyAV) or JPEG, split into 1400-byte datagrams with a 24-byte header (frame number,
+capture time, fragment); a frame with a lost fragment is dropped. Telemetry (rangefinder
+height, IMU attitude, battery) and commands are JSON datagrams; each command carries the
+frame it was computed from. Emulated Wi-Fi on the sending side: 30 +- 10 ms, 1 % loss in
+bursts, 8 Mbit/s (`--wifi`). Modes: lockstep (the simulation waits for each command: any
+model size, as `run_explore`) and realtime (wall clock, optional slow-down; hover after
+0.5 s without a command, stop after 10 s of silence). Sources: the simulated drone
+([[script:sim_drone]]), a Tello over its SDK (written to the documentation, untested), a
+video file. [[script:ground_station]] runs depth, odometry, the 2-D maps, the voxel map,
+the filters and the explorer; [[script:run_networked]] launches both and scores the flight.
+

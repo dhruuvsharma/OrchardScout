@@ -40,6 +40,7 @@ NOTE_FILES = {
 }
 CODE_DIRS = (
     ("orchardscout", "module", ""),
+    ("orchardscout/link", "module", ""),
     ("scripts", "script", "script:"),
     ("tests", "test", "test:"),
 )
@@ -156,7 +157,8 @@ def build_graph() -> tuple[dict, list[dict], list[str]]:
     nodes: dict[str, dict] = {}
     edges: list[dict] = []
     problems: list[str] = []
-    package = {p.stem for p in (ROOT / "orchardscout").glob("*.py") if p.stem != "__init__"}
+    package = {p.stem for d in ("orchardscout", "orchardscout/link")
+               for p in (ROOT / d).glob("*.py") if p.stem != "__init__"}
     for d, kind, prefix in CODE_DIRS:
         for p in sorted((ROOT / d).glob("*.py")):
             if p.stem == "__init__" or (kind == "test" and not p.stem.startswith("test_")):

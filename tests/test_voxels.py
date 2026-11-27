@@ -70,3 +70,30 @@ def test_cube_mesh_drops_shared_faces_and_files_are_written(tmp_path):
     save_viewer(tmp_path / "v.html", vm.occupied(), trajectory=np.zeros((3, 3)))
     html = (tmp_path / "v.html").read_text(encoding="utf-8")
     assert "InstancedMesh" in html and '"n":' in html
+
+
+def test_scores_count_ground_and_objects():
+    from orchardscout import eval3d
+    from orchardscout import scene as sc
+
+    rng = np.random.default_rng(0)
+    obj = np.column_stack([rng.uniform(0, 1, 500), rng.uniform(0, 1, 500), np.full(500, 1.0)])
+    obj_cls = np.full(500, sc.FOLIAGE)
+    seen = np.array([[0.5, 0.5, 1.0], [5.0, 5.0, 0.0], [9.0, 9.0, 0.0]])
+    recon = np.array([[0.5, 0.5, 1.05], [5.0, 5.0, 0.04], [3.0, 3.0, 1.5]])
+    s = eval3d.score(recon, obj, obj_cls, seen, np.array([sc.FOLIAGE, sc.GROUND, sc.GROUND]))
+    assert abs(s["precision@0.2"] - 2 / 3) < 1e-3  # the voxel floating at 1.5 m is wrong
+    assert abs(s["recall@0.2"] - 2 / 3) < 1e-3  # the ground at (9, 9) was missed
+
+
+def test_trunk_columns_replace_smeared_trunk_voxels():
+    from orchardscout.voxels import VoxelCloud, with_trunk_columns
+
+    smeared = np.array([[1.25, 1.05, 0.55], [3.05, 3.05, 0.05]])  # one 0.2 m off the axis
+    c = VoxelCloud(smeared, np.zeros((2, 3), np.uint8), np.array([2, 1]),
+                   np.ones(2, np.float32), np.ones(2, np.int64), 0.1)
+    out = with_trunk_columns(c, np.array([[1.0, 1.0]]), np.array([0.2]))
+    near = np.hypot(out.centres[:, 0] - 1.0, out.centres[:, 1] - 1.0)
+    assert near[out.cls == 2].max() <= 0.1 + 0.08  # only the column, inside its radius
+    assert (np.abs(out.centres - [3.05, 3.05, 0.05]).sum(1) < 1e-9).any()  # others kept
+    assert out.centres[:, 2].max() < 1.4

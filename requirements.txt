@@ -8,3 +8,9 @@ matplotlib>=3.8
 torch>=2.2
 transformers>=4.45
 pytest>=8
+# drone link (H.264 video between drone and ground station); JPEG works without it
+av>=12
+# optional: Depth Anything 3 (--model da3-metric-large). Its package pulls in a different
+# torch, so install it without dependencies:  pip install --no-deps depth-anything-3
+# plus: pip install einops omegaconf addict torchvision
+
