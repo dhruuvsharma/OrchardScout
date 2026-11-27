@@ -1,6 +1,16 @@
 {
  "nodes": [
   {
+   "id": "3-d-map-evaluation",
+   "kind": "experiment",
+   "title": "3-D map evaluation",
+   "file": "docs/knowledge/experiments.md",
+   "line": 180,
+   "anchor": "3-d-map-evaluation",
+   "summary": "Date: 2026-11-27. Commits f776187 (perfect sensing), db66609 (network). Command: `eval_3d.py --size small --seed 2 --alleys 2 [--depth gt] [--pose gt]` ([[script:eval_3d]], scores [[3-d-map-scores]])…",
+   "text": "- Date: 2026-11-27. Commits f776187 (perfect sensing), db66609 (network). Command:\n  `eval_3d.py --size small --seed 2 --alleys 2 [--depth gt] [--pose gt]`\n  ([[script:eval_3d]], scores [[3-d-map-scores]]). Farm small #2, scripted route along two\n  alleys sidestepping clutter (574 frames, no contact), sunny, 10 cm voxels, 7 m range.\n- Perfect depth and pose: precision 0.92, recall 0.82, F 0.86 at 0.2 m (F 0.64 at 0.1 m,\n  0.93 at 0.3 m). Per class (P / R): ground 0.89 / 0.80, trunk 0.94 / 0.96, branch\n  0.96 / 0.58, foliage 0.99 / 0.89, undergrowth 0.98 / 0.77, structure 0.86 / 0.43.\n- Network depth (DA2 Small), perfect pose: 0.77 / 0.75 / F 0.76 (F 0.53 at 0.1 m, 0.83 at\n  0.3 m), 209 k voxels. Trunk 0.39 / 0.49, branch 0.71 / 0.58, foliage 0.59 / 0.65,\n  undergrowth 0.51 / 0.66, ground 0.92 / 0.84.\n- Camera only (network depth, visual odometry): 0.77 / 0.73 / F 0.75 (0.83 at 0.3 m); pose\n  error median 0.59 m, max 1.09 m. The surface scores barely move with the pose error,\n  because the error runs mostly along the rows, where repeated trees and flat ground hide a\n  shift: a limitation of surface-distance scores in an orchard.\n- Timing per frame: depth 37 ms (fp16), odometry 44 ms, 2-D maps 66 ms, voxels 26 ms.\n- Conclusion: the 3-D map is limited by monocular depth, worst on trunks (smeared into the\n  background at their edges) and thin branches. Next: tune range and evidence settings on a\n  dump ([[script:sweep_voxels]]), trunk columns from the trunk map, a larger depth model."
+  },
+  {
    "id": "3-d-map-scores",
    "kind": "concept",
    "title": "3-D map scores",
@@ -108,6 +118,16 @@
    "anchor": "depth-anything-3-bends-the-near-ground",
    "summary": "Seen in: DA3 Metric Large on farm frames: ground-plane scale 1.39 instead of 0.80.",
    "text": "- Seen in: DA3 Metric Large on farm frames: ground-plane scale 1.39 instead of 0.80.\n- Cause: the network's nearest ground (bottom 12 % of the image) is tilted ~13 deg, so the\n  fitted camera height is wrong. See [[depth-anything-3-not-adopted-for-now]].\n- Status: open (DA3 not used)."
+  },
+  {
+   "id": "depth-anything-3-check",
+   "kind": "experiment",
+   "title": "Depth Anything 3 check",
+   "file": "docs/knowledge/experiments.md",
+   "line": 201,
+   "anchor": "depth-anything-3-check",
+   "summary": "Date: 2026-11-27. 6-12 farm frames (small #3), sunny. DA2 Small: 31 ms, after the ground-plane scale median relative error 4.3 %. DA3 Metric Large (fp16, input 504): 90 ms, 2.2 GB; raw output within…",
+   "text": "- Date: 2026-11-27. 6-12 farm frames (small #3), sunny. DA2 Small: 31 ms, after the\n  ground-plane scale median relative error 4.3 %. DA3 Metric Large (fp16, input 504):\n  90 ms, 2.2 GB; raw output within 20 % of metric (gt / pred 0.79-0.83), 6.7 % error with a\n  perfect per-image scale, but the ground-plane scale fails (1.39 instead of 0.80: its\n  nearest ground is tilted ~13 deg). See [[depth-anything-3-not-adopted-for-now]]."
   },
   {
    "id": "depth-anything-3-not-adopted-for-now",
@@ -408,6 +428,7 @@
    "summary": "Ground-station side of the link: receive frames and telemetry, send commands.",
    "api": [
     "LinkFrame",
+    "make_undistorter()",
     "DroneLink",
     "UdpDroneLink"
    ]
@@ -1000,6 +1021,15 @@
    ]
   },
   {
+   "id": "script:calibrate_camera",
+   "kind": "script",
+   "title": "calibrate_camera.py",
+   "file": "scripts/calibrate_camera.py",
+   "line": 1,
+   "summary": "Calibrate a camera from a video of a printed checkerboard (phone, Tello, any camera).",
+   "api": []
+  },
+  {
    "id": "script:check_env",
    "kind": "script",
    "title": "check_env.py",
@@ -1081,6 +1111,15 @@
    "api": [
     "open_link()"
    ]
+  },
+  {
+   "id": "script:make_map_page",
+   "kind": "script",
+   "title": "make_map_page.py",
+   "file": "scripts/make_map_page.py",
+   "line": 1,
+   "summary": "Build a shareable page of a 3-D map: the cube world plus the flight's facts.",
+   "api": []
   },
   {
    "id": "script:make_video",
@@ -1438,7 +1477,8 @@
     "test_a_lost_fragment_loses_the_frame()",
     "test_json_messages_and_loss_rate()",
     "test_jpeg_codec_roundtrip()",
-    "test_lockstep_flight_over_loopback()"
+    "test_lockstep_flight_over_loopback()",
+    "test_video_file_source_and_undistortion()"
    ]
   },
   {
@@ -1861,6 +1901,21 @@
  ],
  "edges": [
   {
+   "src": "3-d-map-evaluation",
+   "dst": "3-d-map-scores",
+   "kind": "link"
+  },
+  {
+   "src": "3-d-map-evaluation",
+   "dst": "script:eval_3d",
+   "kind": "link"
+  },
+  {
+   "src": "3-d-map-evaluation",
+   "dst": "script:sweep_voxels",
+   "kind": "link"
+  },
+  {
    "src": "3-d-map-scores",
    "dst": "eval3d",
    "kind": "link"
@@ -1922,6 +1977,11 @@
   },
   {
    "src": "depth-anything-3-bends-the-near-ground",
+   "dst": "depth-anything-3-not-adopted-for-now",
+   "kind": "link"
+  },
+  {
+   "src": "depth-anything-3-check",
    "dst": "depth-anything-3-not-adopted-for-now",
    "kind": "link"
   },
@@ -2551,6 +2611,11 @@
    "kind": "link"
   },
   {
+   "src": "real-video-test",
+   "dst": "script:calibrate_camera",
+   "kind": "mentions"
+  },
+  {
    "src": "realism-v1",
    "dst": "bushes-mapped-as-trunks",
    "kind": "link"
@@ -3001,6 +3066,16 @@
    "kind": "imports"
   },
   {
+   "src": "script:make_map_page",
+   "dst": "export3d",
+   "kind": "imports"
+  },
+  {
+   "src": "script:make_map_page",
+   "dst": "voxels",
+   "kind": "imports"
+  },
+  {
    "src": "script:render_orchard",
    "dst": "orchard",
    "kind": "imports"
@@ -3313,6 +3388,11 @@
   {
    "src": "test:test_link",
    "dst": "transport",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_link",
+   "dst": "video_file",
    "kind": "imports"
   },
   {

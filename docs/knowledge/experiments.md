@@ -176,3 +176,33 @@ medium 8 and up, large 4 and up. Update this list after every round. See
   s); small #2 6/6 (+8.1 % / -7.5 %), no bump, no contact.
 - Conclusion: bump detection turns long pushes into brief touches; it does not prevent the
   first touch. Kept on by default.
+
+## 3-D map evaluation
+
+- Date: 2026-11-27. Commits f776187 (perfect sensing), db66609 (network). Command:
+  `eval_3d.py --size small --seed 2 --alleys 2 [--depth gt] [--pose gt]`
+  ([[script:eval_3d]], scores [[3-d-map-scores]]). Farm small #2, scripted route along two
+  alleys sidestepping clutter (574 frames, no contact), sunny, 10 cm voxels, 7 m range.
+- Perfect depth and pose: precision 0.92, recall 0.82, F 0.86 at 0.2 m (F 0.64 at 0.1 m,
+  0.93 at 0.3 m). Per class (P / R): ground 0.89 / 0.80, trunk 0.94 / 0.96, branch
+  0.96 / 0.58, foliage 0.99 / 0.89, undergrowth 0.98 / 0.77, structure 0.86 / 0.43.
+- Network depth (DA2 Small), perfect pose: 0.77 / 0.75 / F 0.76 (F 0.53 at 0.1 m, 0.83 at
+  0.3 m), 209 k voxels. Trunk 0.39 / 0.49, branch 0.71 / 0.58, foliage 0.59 / 0.65,
+  undergrowth 0.51 / 0.66, ground 0.92 / 0.84.
+- Camera only (network depth, visual odometry): 0.77 / 0.73 / F 0.75 (0.83 at 0.3 m); pose
+  error median 0.59 m, max 1.09 m. The surface scores barely move with the pose error,
+  because the error runs mostly along the rows, where repeated trees and flat ground hide a
+  shift: a limitation of surface-distance scores in an orchard.
+- Timing per frame: depth 37 ms (fp16), odometry 44 ms, 2-D maps 66 ms, voxels 26 ms.
+- Conclusion: the 3-D map is limited by monocular depth, worst on trunks (smeared into the
+  background at their edges) and thin branches. Next: tune range and evidence settings on a
+  dump ([[script:sweep_voxels]]), trunk columns from the trunk map, a larger depth model.
+
+## Depth Anything 3 check
+
+- Date: 2026-11-27. 6-12 farm frames (small #3), sunny. DA2 Small: 31 ms, after the
+  ground-plane scale median relative error 4.3 %. DA3 Metric Large (fp16, input 504):
+  90 ms, 2.2 GB; raw output within 20 % of metric (gt / pred 0.79-0.83), 6.7 % error with a
+  perfect per-image scale, but the ground-plane scale fails (1.39 instead of 0.80: its
+  nearest ground is tilted ~13 deg). See [[depth-anything-3-not-adopted-for-now]].
+

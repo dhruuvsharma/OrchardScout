@@ -61,11 +61,11 @@ graph LR
 | `depth.py` | Monocular metric depth from a single RGB frame. | local_model(), CachedDepth, MonoDepth, DA3Depth, make_depth() |  | script:eval_3d, script:eval_depth, script:eval_filters, script:eval_mapping, script:eval_trunks, script:eval_vo, script:ground_station, script:run_explore |  |
 | `eval3d.py` | Ground truth and scores for the 3-D voxel map (simulation only; evaluation only). | to_agl(), gt_object_surfaces(), ObservedGT, score() | scene | script:eval_3d, script:run_networked, script:sim_drone, script:sweep_voxels | test_voxels |
 | `explore.py` | Frontier exploration of an orchard whose extent is unknown. | ExploreConfig, Plan, Explorer | control, geometry, mapping | script:ground_station, script:run_explore | test_explore |
-| `export3d.py` | Export the 3-D voxel map: an interactive HTML viewer, PLY and GLB files of the cubes. | height_colors(), cube_mesh(), save_ply_points(), save_ply_mesh(), save_glb(), render_png(), viewer_payload(), save_viewer() | scene, voxels | script:eval_3d, script:ground_station | test_voxels |
+| `export3d.py` | Export the 3-D voxel map: an interactive HTML viewer, PLY and GLB files of the cubes. | height_colors(), cube_mesh(), save_ply_points(), save_ply_mesh(), save_glb(), render_png(), viewer_payload(), save_viewer() | scene, voxels | script:eval_3d, script:ground_station, script:make_map_page | test_voxels |
 | `farm.py` | The farm world: a working orchard with detailed trees, ground cover, clutter and structures. | FarmConfig, FarmScene, make_farm(), build_scene() | scene, terrain, treegen | orchard |  |
 | `filters.py` | Image filters: more information per video frame than depth alone. | FilterConfig, FrameInfo, image_quality(), vegetation_indices(), depth_normals(), vertical_edges(), parallax_depth(), FrameAnalyzer | scene | script:eval_filters, script:ground_station | test_filters |
 | `geometry.py` | Camera models, rigid transforms and back-projection. | intrinsics(), rot_x(), rot_y(), rot_z(), euler_zyx(), quat_wxyz_from_matrix(), make_T(), invert_T(), transform_points(), pixel_grid(), backproject(), project(), wrap_angle() |  | control, explore, hazards, mapping, scale, script:eval_3d, script:eval_filters, script:eval_mapping, script:eval_trunks, script:eval_vo, script:run_explore, sim, trunk_vision, vo | test_filters, test_geometry, test_hazards, test_sim, test_size_estimation, test_trunk_fusion, test_vo, test_voxels |
-| `ground.py` | Ground-station side of the link: receive frames and telemetry, send commands. | LinkFrame, DroneLink, UdpDroneLink | codec, transport | script:ground_station, tello, video_file | test_link |
+| `ground.py` | Ground-station side of the link: receive frames and telemetry, send commands. | LinkFrame, make_undistorter(), DroneLink, UdpDroneLink | codec, transport | script:ground_station, tello, video_file | test_link |
 | `hazards.py` | Hazards at flight height that are not trunks: bushes, low branches, leaf clusters. | HazardConfig, HazardGrid, band_points() | geometry | agent, mapping | test_hazards |
 | `mapping.py` | Mapping in the gravity-aligned map frame M (z up, ground at z = 0). | MapConfig, OccupancyGrid, TrunkConfig, detection_info(), TrunkMap, merge_points(), rotate_about(), Mapper | geometry, hazards, size_estimation, trees, trunk_vision | agent, explore, script:eval_trunks | test_explore, test_hazards, test_mapping, test_trunk_fusion |
 | `masks.py` | Pixel masks computed from the camera image and the predicted depth (no ground truth). | sky_mask(), depth_edge_mask() |  | perception, script:sweep_voxels |  |
@@ -85,16 +85,17 @@ graph LR
 | `treegen.py` | Procedural fruit trees for the farm world: trunk, scaffold branches, leaf clusters, fruit. | TreeParams, Tube, TreeGeometry, trunk_radius_at(), build_tree() |  | farm | test_farm |
 | `trees.py` | Tree size classes: the task's definition of small, medium and large trees. | classify_diameter() |  | mapping, orchard, script:eval_trunks, script:ground_station, script:run_explore | test_trunk_fusion |
 | `trunk_vision.py` | Trunk diameter (and a refined centre) from the image silhouette. | TrunkVisionConfig, TrunkMeasurement, measure_trunks(), greenness() | geometry | agent, mapping, script:eval_trunks | test_trunk_fusion |
-| `video_file.py` | A recorded video as a frame source (e.g. the phone video test): frames only, no commands. | VideoFileLink | ground | script:ground_station |  |
+| `video_file.py` | A recorded video as a frame source (e.g. the phone video test): frames only, no commands. | VideoFileLink | ground | script:ground_station | test_link |
 | `viz.py` | Visualisation helpers: depth colouring and layout plots. | colorize_depth(), plot_trajectories(), plot_map(), plot_size_convergence(), render_map_panel(), compose_frame(), plot_coverage(), plot_layout() |  | script:eval_depth, script:eval_mapping, script:eval_vo, script:ground_station, script:render_orchard, script:run_explore |  |
 | `vo.py` | Visual odometry from one RGB camera plus monocular metric depth (RGB-D style). | VOConfig, VOStep, rotation_between(), scaled_rotation(), orthonormalize(), map_frame_from_up(), VisualOdometry | geometry | agent, script:eval_vo | test_vo |
-| `voxels.py` | 3-D voxel map of the orchard, built from the drone's video: occupancy, colour and class. | VoxelConfig, VoxelCloud, VoxelMap, with_trunk_columns() |  | agent, export3d, script:sweep_voxels | test_voxels |
+| `voxels.py` | 3-D voxel map of the orchard, built from the drone's video: occupancy, colour and class. | VoxelConfig, VoxelCloud, VoxelMap, with_trunk_columns() |  | agent, export3d, script:make_map_page, script:sweep_voxels | test_voxels |
 
 ## Scripts
 
 | Script | What it does | Uses |
 |---|---|---|
 | `scripts/build_writeup.py` | Fill the one-page write-up with results and print it to PDF (headless Edge or Chrome). |  |
+| `scripts/calibrate_camera.py` | Calibrate a camera from a video of a printed checkerboard (phone, Tello, any camera). |  |
 | `scripts/check_env.py` | Check that the machine can run OrchardScout: Python packages, GPU, OpenGL rendering. | orchard, sim |
 | `scripts/eval_3d.py` | Evaluate the 3-D voxel map on a scripted flight through a farm-world orchard. | agent, control, depth, eval3d, export3d, geometry, metrics, orchard, sim, thermal |
 | `scripts/eval_depth.py` | Measure monocular depth quality on simulated orchard frames against ground truth. | depth, metrics, orchard, scale, sim, viz |
@@ -103,6 +104,7 @@ graph LR
 | `scripts/eval_trunks.py` | Trunk detection quality on a scripted flight: position and diameter of every detection. | control, depth, geometry, mapping, orchard, perception, sim, thermal, trees, trunk_vision |
 | `scripts/eval_vo.py` | Evaluate visual odometry on a scripted flight through the orchard. | control, depth, geometry, metrics, orchard, perception, sim, viz, vo |
 | `scripts/ground_station.py` | The ground station: receives the drone's video, runs every model, flies the drone. | agent, depth, explore, export3d, filters, ground, tello, thermal, trees, video_file, viz |
+| `scripts/make_map_page.py` | Build a shareable page of a 3-D map: the cube world plus the flight's facts. | export3d, voxels |
 | `scripts/make_video.py` | Assemble the demo video from raw exploration recordings (run_explore.py --video). |  |
 | `scripts/render_orchard.py` | Generate an orchard and save preview images: onboard RGB, ground-truth depth, chase view, orthographic top-down view and a plot of the layout. | orchard, sim, viz |
 | `scripts/run_explore.py` | Autonomous exploration of a randomly generated orchard of unknown size. | agent, depth, explore, geometry, metrics, orchard, sim, thermal, trees, viz |
