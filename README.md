@@ -366,6 +366,140 @@ the classic world.
   triangulated across views) is better in unit tests but was no better in flight on three
   classic orchards, so the range-weighted mean stays the default (`--fusion info` keeps it).
 
+## 3-D map, image filters and the drone link (development)
+
+The drone now builds a **3-D world of cubes** from its video, coloured by height, and the
+whole system runs as a real drone would: the drone only streams video and telemetry, and
+a **ground station** computer runs every model and sends the commands back over a
+network link. A third, more detailed simulated world (**farm**) tests it. Development
+results (orchards used while building it), not a held-out round; the worlds and numbers
+above are unchanged.
+
+![3-D map of a farm-world orchard built from the drone's video](docs/images/map3d.jpg)
+*Farm small #0, camera only, flown over the UDP link (DA2 Small): 10 cm cubes coloured by
+height, the flight path in pink. The shed is at the bottom
+left, the fence at the top; odometry drift shows as doubled rows in the middle.*
+
+![Farm world: crown forms, seasons, clutter, a tractor, per-pixel classes](docs/images/farm_world.jpg)
+*Farm world, onboard camera: globe, central-leader and open-vase crowns, autumn and bare
+winter trees, bushes and weeds, a parked tractor, per-pixel classes (third image below),
+and the chase view of an alley.*
+
+**The farm world** (`--world farm`, same rows and trunk positions as the classic orchard
+of the same seed):
+
+* gentler ground than the realistic world (0-1.5 deg slopes, 5-30 cm of relief, sampled
+  every 10 cm), with the marks of orchard work: berms under the rows, wheel ruts in the
+  alleys, sometimes a drainage ditch; soil strips with ragged edges, a gravel track;
+* procedural trees with many more polygons: trunks with a root flare and taper, scaffold
+  and secondary branches, crowns of lumpy leaf clusters with gaps; one crown form per
+  planting block (central leader, globe, open vase), one season per orchard (summer,
+  autumn, bare winter trees), fruit, low branches; small / medium / large trees mixed as in
+  the realistic world;
+* bushes, weeds, grass tufts, rocks and pruning debris; a boundary on 1-3 sides (dry-stone
+  wall, wooden fence, wire fence or hedge), a shed with a water tank, fruit bins, a parked
+  tractor, trellis posts with 3 mm wires (20 % of orchards), drip lines, hills on the
+  horizon;
+* every pixel of the camera has a known class (sky, ground, trunk, branch, foliage,
+  undergrowth, structure, rock), and every surface is known, so the 3-D map can be scored.
+
+**The 3-D map** (`orchardscout/voxels.py`): 10 cm voxels, each with an occupancy
+probability, its mean camera colour and a class. Every frame, the depth points within 7 m
+add evidence to their voxels (less with range, because monocular depth error grows with
+range), and voxels in front of what the camera sees are cleared, but only if every pixel
+they cover sees past them, so a thin branch is not erased by a view through the gaps
+around it. A voxel counts as occupied after two frames agree. Output: an interactive HTML
+viewer (cubes coloured by height, by camera colour or by class, with the flight path),
+GLB and PLY meshes for Blender / MeshLab, and a still image.
+
+**Image filters** (`orchardscout/filters.py`, ~35 ms per frame, no extra network): image
+quality (blur, exposure), contrast equalisation (CLAHE), vegetation indices from RGB
+(excess green, ExG - ExR), surface normals from depth, height above the ground per pixel,
+vertical edges, optical flow with its divergence (things coming closer expand) and depth
+from motion parallax. A rule-based labeller combines them into the eight classes, which
+colour the voxels.
+
+**The link** (`orchardscout/link/`): the drone sends H.264 video (or JPEG) in UDP
+datagrams plus telemetry (rangefinder height, attitude, battery); the ground station runs
+depth, odometry, the 2-D and 3-D maps, the filters and the explorer, and returns a velocity
+command stamped with the frame it was computed from. A Wi-Fi emulator adds delay, jitter,
+burst loss and a bandwidth limit. In lockstep mode the simulation waits for each command
+(any model, however slow, reproducible); in real-time mode it runs on the clock and the
+drone hovers when commands stop. The same ground station takes a DJI / Ryze Tello (its
+Wi-Fi SDK; written to the documentation, **not yet tested on a drone**) or a video file
+(the phone test).
+
+**Results** (development; farm world, camera only unless stated):
+
+*3-D map on a scripted flight* (`eval_3d.py`, small #2, two alleys, 574 frames; scores at
+0.2 m: precision = map cubes near a true surface, recall = seen true surfaces that were
+mapped):
+
+| depth / pose | precision | recall | F | F at 0.1 m / 0.3 m | trunks P / R | depth ms |
+|---|---|---|---|---|---|---|
+| perfect / perfect | 0.92 | 0.82 | 0.86 | 0.64 / 0.93 | 0.94 / 0.96 | - |
+| DA2 Small / perfect | 0.77 | 0.75 | 0.76 | 0.53 / 0.83 | 0.39 / 0.49 | 37 |
+| DA2 Small / own odometry | 0.77 | 0.73 | 0.75 | 0.54 / 0.83 | 0.37 / 0.43 | 37 |
+| DA2 Base / perfect | 0.77 | 0.74 | 0.76 | 0.46 / 0.85 | 0.46 / 0.47 | 58 |
+| DA2 Large / perfect | 0.84 | 0.79 | 0.81 | 0.59 / 0.89 | 0.51 / 0.63 | 123 |
+
+The map is limited by monocular depth, worst on trunks, whose depth the network smears
+into the background at their edges. Drawing the mapped trunks as solid columns raises
+trunk precision from 0.39 to 0.49 (F 0.760 to 0.765) and is used for the exported world.
+24 settings of range and evidence were tried on a recording; the defaults scored best.
+The surface scores barely change with the odometry's 0.6 m error, because that error runs
+along the rows, where repeated trees and flat ground hide it: a limit of the score.
+
+*Full autonomous flights over the link* (`run_networked.py`, lockstep, DA2 Small):
+
+| orchard | link | rows est/true | length err | width err | flown | contacts | 3-D map P / R / F | command latency |
+|---|---|---|---|---|---|---|---|---|
+| small #0 (globe, summer) | loss-free | 6 / 6 | +16.4 % | +8.7 % | 213 m | 3 (0.3 s, wires) | 0.80 / 0.58 / 0.67 | 219 ms |
+| small #2 (vase, summer) | loss-free | 6 / 6 | +15.6 % | +2.6 % | 406 m | 13 (1.8 s) | 0.72 / 0.67 / 0.69 | 203 ms |
+| small #1, real time at half speed | loss-free | 7 / 5 | +44.5 % | +53.8 % | 329 m | 8 (1.3 s) | 0.73 / 0.61 / 0.66 | 344 ms |
+| small #0 in process (no link) | - | 6 / 6 | +27.7 % | +5.3 % | 137 m | 0 | - | - |
+
+__NETRESULTS__
+
+**Weak points, as measured:**
+
+* The farm world is much harder than the others for the camera pipeline: odometry drifts
+  2.9 % of the distance flown (small #0), and the row length comes out 16-28 % long, with
+  or without the link. With perfect depth, every false trunk was a trellis post standing in
+  a tree row; posts 0.8 m beyond the last trees also lengthen the rows. Telling posts from
+  trees, and better odometry for thin trunks and lumpy crowns, are next.
+* Wires (trellis, fences; 3 mm) are invisible to the camera: most contacts in these flights
+  were wires.
+* The drone holds 1 m over the ground straight below it, often a wheel rut, while depth is
+  scaled to the ground ahead: depth comes out ~3 % long.
+* Rule-based labels (`eval_filters.py`, small #2, camera only): pixel accuracy 0.87; sky
+  0.85, ground 0.83 and foliage 0.91 IoU, trunk 0.45, undergrowth 0.22, branch 0.17,
+  structure 0.15. Branches, structures and rocks need a learned segmentation. Depth from
+  motion parallax was less accurate than the network on the same pixels (10 % against 4 %
+  median error), so it stays a separate cue.
+* In real-time mode the ground computer must keep up: here a frame takes ~0.2 s (depth,
+  odometry, maps, voxels, filters), so at half speed it already skips frames and the
+  estimate degrades (7 rows for 5). DA2 Large, the most accurate depth, takes 0.12 s alone.
+
+
+**Models.** `--model` picks the depth network: Depth Anything V2 Small (default), Base or
+Large (metric outdoor), or Depth Anything 3 Metric Large (2025, Apache 2.0). DA2 Large gives
+the best 3-D map (F 0.81 against 0.76) at 3x the time; DA3 measured worse on these
+simulated frames (6.7 % median depth error even with a perfect scale, against 4.3 % for
+DA2 Small) and its nearest ground is bent, which breaks the ground-plane scale; it may do
+better on real footage. Models download with `tools/fetch_model.py` (resumable; this PC's
+Wi-Fi breaks long downloads). Isaac Lab was not used: it needs at least an RTX 3070 and
+32 GB of RAM.
+
+```
+python scripts/run_networked.py --world farm --size small --seed 0 --out runs/net         # drone + ground station
+python scripts/run_networked.py --world farm --size small --seed 1 --wifi --out runs/net  # emulated Wi-Fi
+python scripts/sim_drone.py --world farm --seed 0 & python scripts/ground_station.py --show # two terminals
+python scripts/ground_station.py --link video --video walk.mp4 --calib phone.json        # recorded video
+python scripts/eval_3d.py --size small --seed 2 --alleys 2 --pose gt                     # 3-D map vs truth
+python scripts/eval_filters.py --size small --seed 2 --alleys 2                          # filters vs truth
+```
+
 ## How it works
 
 ```
