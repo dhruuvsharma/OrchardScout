@@ -375,6 +375,14 @@ network link. A third, more detailed simulated world (**farm**) tests it. Develo
 results (orchards used while building it), not a held-out round; the worlds and numbers
 above are unchanged.
 
+**Video** (3.5 min, 1080p): [`docs/media/orchardscout_update.mp4`](docs/media/orchardscout_update.mp4).
+The farm world, the drone / ground-station link, then one full flight over emulated Wi-Fi
+(farm small #2) as the ground station saw it: the received camera image, depth and seven
+filter images, the 3-D world as it is built, the 2-D map and every number (link, odometry,
+filters, estimate, time per step, GPU temperature; truth only in grey "truth" lines), the
+finished 3-D world in three colourings, and the results below. Recorded with
+`ground_station.py --record` and composed by `make_update_video.py`.
+
 ![3-D map of a farm-world orchard built from the drone's video](docs/images/map3d.jpg)
 *Farm small #0, camera only, flown over the UDP link (DA2 Small): 10 cm cubes coloured by
 height, the flight path in pink. The shed is at the bottom
@@ -457,6 +465,7 @@ along the rows, where repeated trees and flat ground hide it: a limit of the sco
 | small #0 (globe, summer) | loss-free | 6 / 6 | +16.4 % | +8.7 % | 213 m | 3 (0.3 s, wires) | 0.80 / 0.58 / 0.67 | 219 ms |
 | small #2 (vase, summer) | loss-free | 6 / 6 | +15.6 % | +2.6 % | 406 m | 13 (1.8 s) | 0.72 / 0.67 / 0.69 | 203 ms |
 | small #1 (leader, summer) | emulated Wi-Fi | 6 / 5 | +20.6 % | +2.6 % | 138 m | 0 | 0.65 / 0.64 / 0.65 | 422 ms |
+| small #2 (vase, summer), video flight | emulated Wi-Fi | 6 / 6 | +11.2 % | +8.1 % | 216 m | 0 | 0.71 / 0.68 / 0.69 | 297 ms |
 | small #1, real time at half speed | loss-free | 7 / 5 | +44.5 % | +53.8 % | 329 m | 8 (1.3 s) | 0.73 / 0.61 / 0.66 | 344 ms |
 | small #0, DA2 Large | loss-free | 8 / 6 | +61.3 % | +51.7 % | 196 m | 20 (3.5 s) | 0.72 / 0.70 / 0.71 | 3203 ms |
 | small #0 in process (no link) | - | 6 / 6 | +27.7 % | +5.3 % | 137 m | 0 | - | - |

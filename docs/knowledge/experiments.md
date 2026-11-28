@@ -297,6 +297,12 @@ medium 8 and up, large 4 and up. Update this list after every round. See
   the link: [[lockstep-timeout-during-thermal-suspension]]. Not re-run yet.
 - Small #2 with DA2 Large: stopped by hand at frame ~600 to free the GPU for the video
   recording; not scored.
+- Video flight (commit fd058b7, `runs/video`, recorded with `--record`): small #2 over emulated
+  Wi-Fi, DA2 Small: explored, rows 6/6, length +11.2 %, width +8.1 %, 216 m, no contact,
+  3-D map 0.71 / 0.68 / 0.69 at 0.2 m, pose error median 1.8 m (max 4.5 m). Link: 307 of 2984
+  frames lost a datagram (584 of 42055 dropped), all recovered with 396 resends and 53 key-frame
+  requests; command latency median 297 ms. GPU peak 62-63 C with the watchdog at 62 / 56 C, 3
+  pauses (7.7 s). Its recording is the dashboard part of `docs/media/orchardscout_update.mp4`.
 - GPU: the watchdog (pause at 65 C) let the reading overshoot to 71 C twice (17:07, 20:0x)
   with two runs; later runs use pause at 62 C, resume at 56 C.
 
