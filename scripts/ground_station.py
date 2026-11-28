@@ -149,6 +149,9 @@ def main() -> None:
         last_info["ms"] = 1e3 * (time.perf_counter() - t)
         return info.labels
 
+    def box(e):  # the orchard-size box means nothing without rows (e.g. a forest)
+        return None if args.no_rows else e
+
     agent = Agent(K, cam["pitch_deg"], cam["altitude"], depth_fn, cfg,
                   labeller=None if analyzer is None else labeller)
     explorer = None if args.no_explore else Explorer()
@@ -220,7 +223,7 @@ def main() -> None:
             panel = render_map_panel(agent.mapper.grid, agent.mapper.trunks.confirmed(),
                                      np.array([T[:2, 3] for T in traj]), res.T_M_cam,
                                      None if explorer is None else explorer.plan,
-                                     None if explorer is None else explorer.last_frontiers, e,
+                                     None if explorer is None else explorer.last_frontiers, box(e),
                                      size=(720, 720), text_lines=lines,
                                      hazards=agent.hazards(), classes=agent.tree_classes())
             rec.frame(n, fr.rgb, res.frame.depth, res.frame.gray, info, panel, st)
@@ -237,7 +240,7 @@ def main() -> None:
             panel = render_map_panel(agent.mapper.grid, agent.mapper.trunks.confirmed(),
                                      np.array([T[:2, 3] for T in traj]), res.T_M_cam,
                                      None if explorer is None else explorer.plan,
-                                     None if explorer is None else explorer.last_frontiers, e,
+                                     None if explorer is None else explorer.last_frontiers, box(e),
                                      hazards=agent.hazards(), classes=agent.tree_classes())
             img = compose_frame(fr.rgb, res.frame.depth, panel, caption="ground station")
             cv2.imshow("OrchardScout ground station", cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
@@ -282,7 +285,7 @@ def main() -> None:
                         hazards=agent.hazards())
     if len(T):
         panel = render_map_panel(agent.mapper.grid, agent.mapper.trunks.confirmed(), T[:, :2, 3],
-                                 T[-1], None, None, e, hazards=agent.hazards(), classes=cls)
+                                 T[-1], None, None, box(e), hazards=agent.hazards(), classes=cls)
         cv2.imwrite(f"{pre}_map.png", cv2.cvtColor(panel, cv2.COLOR_RGB2BGR))
     if agent.voxmap is not None:
         raw = agent.voxmap.occupied()
