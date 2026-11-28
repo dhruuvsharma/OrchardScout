@@ -306,3 +306,30 @@ medium 8 and up, large 4 and up. Update this list after every round. See
 - GPU: the watchdog (pause at 65 C) let the reading overshoot to 71 C twice (17:07, 20:0x)
   with two runs; later runs use pause at 62 C, resume at 56 C.
 
+
+## FPV forest video test
+
+- Date: 2026-11-28. Commit 95e0aff (levelling 6d8090b), `runs/fpv_test` (rec3, fpv3).
+- Input: a 16.5 s YouTube Shorts FPV clip (not ours, not in the repository): a racing drone
+  through a dense spruce forest, 720 x 1280 portrait, 30 frames/s, heavy motion blur, a
+  burned-in caption for 1.9 s. No ground truth, nothing scored.
+- Command: `ground_station.py --link video --video "tests/Test Video/Test Video.mp4"
+  --every 1 --width 360 --vfov 70 --level roll --pitch 9 --no-rows --no-explore
+  --model da2-large --mask 70,270,650,355,0,1.9 --record runs/fpv_test/rec3
+  --gpu-temp-limit 66`. Assumed: vertical field of view 70 degrees, flight height 1.0 m.
+- Attitude ([[attitude-from-trunk-lines]]): trunk measurement in 93.1 % of frames, roll -68.8
+  to +38.2 degrees (median |roll| 7.9), pitch -35 to +12 degrees (median about -9).
+- First run with DA2 Small: flat depth, 14 m path, 3 trees
+  ([[depth-anything-v2-small-flat-on-real-forest-footage]]).
+- DA2 Large: odometry lost 1 of 495 frames; path 43 m in 16.5 s (2.6 m/s at the assumed
+  height; turns almost fully round during the near-miss at 5-7 s, unverified); 39 trees
+  mapped (17 small, 12 medium, 10 unmeasured), median trunk width 11 cm, median nearest
+  neighbour 1.1 m; 114,554 voxels. Both look small for this stand, so the true scale is
+  probably larger (the drone higher than 1 m). Depth 0.36 s per frame; 18 min wall time
+  with the GPU guard pausing 315 times (peak 64 C).
+- Repeatability: run 2 (same settings, before the map-box change) gave identical numbers.
+- Video: `runs/fpv_test/orchardscout_fpv_forest_test.mp4` (`make_fpv_video.py`), kept out
+  of the repository (the clip is someone else's).
+- Conclusion: roll from trunk lines works on real banking footage and the ground station
+  runs on it; metric scale needs a known height or a second cue; DA2 Small is not usable on
+  real forest footage.

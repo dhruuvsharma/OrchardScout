@@ -255,3 +255,22 @@ the drone log's running link totals and, marked as truth, the position error and
 orchard size, and renders the 3-D view with `export3d.render_view` (perspective, painter's
 algorithm over exposed cube faces, fog; ~0.1 s per view on the CPU).
 
+
+## Attitude from trunk lines
+
+[[attitude]], used by [[video_file]] (`ground_station.py --link video --level roll`): roll
+and pitch of a banking camera from the images alone. Trunks are vertical, so their image
+lines (LSD segments) meet at the vertical vanishing point, which is world 'up' in the camera
+frame: each segment and the camera centre span a plane with normal n, and up satisfies
+n . u = 0 for every trunk segment (RANSAC over pairs near the predicted up, then a weighted
+least-squares refinement; the result does not depend on the focal length for roll, only
+for pitch). Between frames, the rotation from KLT corners and the essential matrix predicts
+the next up (a gyro substitute, rejected above 25 degrees per frame); a complementary
+filter pulls the prediction towards the trunk measurement with a gain that grows with the
+inlier line length; measurements more than 20 degrees off are ignored unless 8 in a row
+agree; no upside-down solutions (no flips). Levelling rotates the image about the principal
+point by the roll: an exact virtual rotation of the camera, so depth, odometry and maps see
+a level camera; pixels outside the rotated frame are passed as `invalid` and get no depth,
+no features and no map updates ([[perception]], [[agent]]). Pitch is kept: the per-frame
+ground plane already handles it (`--level full` also sets the pitch). Burned-in captions
+or OSD text: `--mask x0,y0,x1,y1,t0,t1` fills them in and marks them invalid.

@@ -199,3 +199,16 @@ Revisit when. Mark replaced decisions "Superseded by [[...]]" instead of deletin
 - Why: their results (README) stay reproducible; the farm world can change while it is
   developed.
 
+
+## Level the roll only for banking video
+
+- Date: 2026-11-28. Decision: for FPV video, remove the roll (image rotation about the
+  principal point) and keep the pitch; the camera's nominal pitch is set from the clip
+  (`--pitch`, here 9 degrees down, the median estimate).
+- Why: the pipeline already follows pitch through the per-frame ground plane (gate 25
+  degrees), while roll breaks the bottom-band ground fit, the sky rule and the depth
+  network's upright prior. Levelling pitch too would rotate the view by up to 25 degrees on
+  this clip and blank a quarter of the frame.
+- Alternatives: full levelling (`--level full`); a logged IMU (the right answer for our own
+  flights; not available for downloaded footage).
+- Revisit when: footage with a logged IMU exists, or pitch swings exceed the ground gate.

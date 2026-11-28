@@ -9,14 +9,15 @@ notes. Update it whenever the plan changes (skill `kb-update`).
   ([[final-totals]], [[frozen-code-is-the-reported-reference]]). `main` (pushed) =
   explorer-v2 + realism work ([[realistic-world]], [[hazard-grid]], [[bump-detection]],
   [[gpu-thermal-guard]]).
-- Branch `world3d` (not pushed): [[farm-world]], [[voxel-map]] (3-D world of cubes,
-  viewer / GLB / PLY), [[image-filters]], [[drone-link]] (sim drone and ground station over
-  UDP, H.264, Wi-Fi emulation, Tello and video sources, calibration). README section
-  "3-D map, image filters and the drone link". Results: [[3-d-map-evaluation]] (F at 0.2 m:
-  perfect 0.86, DA2 Small 0.76, DA2 Large 0.81), [[filter-evaluation]],
-  [[networked-flights-v1]], [[networked-flights-v2]], [[farm-world-trunks-and-odometry]].
-- `main` = `world3d` (pushed 2026-11-27, fd058b7 and later). Update video:
-  `docs/media/orchardscout_update.mp4` ([[flight-recorder-and-dashboard-video]]).
+- `main` = `world3d` (pushed 2026-11-27 up to 937a1c7): [[farm-world]], [[voxel-map]],
+  [[image-filters]], [[drone-link]]; results [[3-d-map-evaluation]], [[filter-evaluation]],
+  [[networked-flights-v2]]; update video `docs/media/orchardscout_update.mp4`
+  ([[flight-recorder-and-dashboard-video]]).
+- `world3d` local, not pushed (6d8090b, 95e0aff and notes): roll levelling for banking video
+  ([[attitude-from-trunk-lines]]), tested on a downloaded FPV forest clip
+  ([[fpv-forest-video-test]]): roll found in 93 % of frames, 39 trees, but the scale rests
+  on an assumed height, and DA2 Small fails on real footage (use DA2 Large). Its video is in
+  `runs/fpv_test` only: the clip is someone else's, do not commit it.
 - To re-run: medium #0 over Wi-Fi (stopped by a harness bug, fixed:
   [[lockstep-timeout-during-thermal-suspension]]) and small #2 with DA2 Large (stopped by
   hand). DA2 Large small #0 flight failed (pose error 7.6 m): cause open.
@@ -30,6 +31,8 @@ notes. Update it whenever the plan changes (skill `kb-update`).
 3. Real time: ~0.2 s per frame on this PC; DA2 Large (best 3-D map) 0.12 s for depth alone.
 4. Labels: trunk 0.45, branch 0.17 IoU from rules; a learned segmentation (e.g. distilled
    from SAM 3 on real footage) is the next step.
+5. Real footage: metric scale without a known height; DA2 Small fails, DA2 Large costs
+   0.36 s per frame ([[fpv-forest-video-test]]).
 
 ## Next steps
 
@@ -50,7 +53,8 @@ notes. Update it whenever the plan changes (skill `kb-update`).
   tilted so the bottom tenth is ground; walk an alley and return to a marked start (loop gap
   = drift); pace a few tree spacings; film a checkerboard ~20 s for calibration
   (`calibrate_camera.py`), then `ground_station.py --link video --video ... --calib ...
-  --no-explore`. Risks: [[expected-on-real-footage]].
+  --no-explore --model da2-large` (`--level roll` if the camera banks). Risks:
+  [[expected-on-real-footage]].
 
 ## Hardware plan
 

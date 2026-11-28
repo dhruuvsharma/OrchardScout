@@ -512,6 +512,23 @@ better on real footage. Models download with `tools/fetch_model.py` (resumable; 
 Wi-Fi breaks long downloads). Isaac Lab was not used: it needs at least an RTX 3070 and
 32 GB of RAM.
 
+**Real FPV footage and a banking camera.** A first real-video test used a 16.5 s FPV clip
+from YouTube Shorts (not ours, so neither the clip nor its video is in the repository): a
+racing drone through a dense spruce forest, 720 x 1280 portrait, heavy motion blur, rolling
+by up to 69 degrees. The pipeline assumes a level camera (ground fitted in the bottom band
+of the image, the sky rule, a depth network trained on upright images), so `--level roll`
+first finds the roll from the images ([`attitude.py`](orchardscout/attitude.py)): trunks
+are vertical, so their line segments meet at the vertical vanishing point, which is 'up' in
+the camera frame; between frames, the rotation from tracked corners carries the estimate
+through blur. Each frame is then rotated level about its centre (an exact virtual rotation
+of the camera), and the corners left without image are ignored. No ground truth exists for
+this clip, so nothing is scored. The roll was measured from trunks in 93 % of the frames
+(-69 to +38 degrees), odometry lost 1 of 495 frames, 39 trees were mapped and the 3-D map
+has 114,554 cubes. Depth Anything V2 Small, the simulator default, gave an almost flat
+depth map on this footage; V2 Large worked (0.36 s per frame). The scale rests on an
+assumed 1 m flight height and a guessed 70-degree field of view, and the mapped trunks
+(11 cm wide, 1.1 m apart) suggest the drone flew higher than that.
+
 ```
 python scripts/run_networked.py --world farm --size small --seed 0 --out runs/net         # drone + ground station
 python scripts/run_networked.py --world farm --size small --seed 1 --wifi --out runs/net  # emulated Wi-Fi
@@ -519,6 +536,8 @@ python scripts/sim_drone.py --world farm --seed 0 & python scripts/ground_statio
 python scripts/calibrate_camera.py board.mp4 --cols 9 --rows 6 --square 0.025 --out phone.json
 python scripts/ground_station.py --link video --video walk.mp4 --calib phone.json        # recorded video
 python scripts/make_map_page.py runs/net/net_farm_small0_lockstep --out map.html          # shareable 3-D page
+python scripts/ground_station.py --link video --video fpv.mp4 --every 1 --width 360 --vfov 70 --level roll --pitch 9 --no-rows --no-explore --model da2-large --record runs/fpv/rec --out runs/fpv  # banking FPV video
+python scripts/make_fpv_video.py --record runs/fpv/rec --prefix runs/fpv/ground --video fpv.mp4 --out runs/fpv/fpv.mp4
 python scripts/run_networked.py --world farm --size small --seed 2 --wifi --out runs/video -- --record runs/video/rec
 python scripts/make_update_video.py --record runs/video/rec --flight runs/video/net_farm_small2_lockstep_wifi  # dashboard video
 python scripts/eval_3d.py --size small --seed 2 --alleys 2 --pose gt                     # 3-D map vs truth
@@ -679,22 +698,25 @@ orchardscout/
   voxels.py, export3d.py    3-D voxel map; HTML viewer, GLB / PLY meshes, still image
   filters.py                image filters and rule-based labels
   record.py                 flight recorder: every panel and number, for the dashboard video
+  attitude.py               roll and pitch from trunk lines; levelled frames (banking video)
   eval3d.py                 3-D map scores against the farm world's surfaces (evaluation)
   link/                     drone <-> ground station: UDP framing, Wi-Fi emulation, H.264,
                             simulated drone, ground side, Tello, video file
   geometry.py, metrics.py, viz.py
 scripts/   run_explore, summarize, make_video, build_writeup, eval_depth, eval_vo, eval_mapping,
            sim_drone, ground_station, run_networked, summarize_net, eval_3d, eval_filters,
-           sweep_voxels, make_update_video, ...
+           sweep_voxels, make_update_video, make_fpv_video, ...
 tools/     gpu_watchdog, fetch_model (resumable model download), kb (knowledge graph)
-tests/     99 tests (layout, geometry, simulator, realism, farm world, scale, VO, mapping,
-           trunk fusion, hazards, voxels, filters, link, recorder, size, explorer, thermal guard)
+tests/     104 tests (layout, geometry, simulator, realism, farm world, scale, VO, mapping,
+           trunk fusion, hazards, voxels, filters, link, recorder, attitude, size, explorer,
+           thermal guard)
 docs/      figures, demo video, one-page write-up
 ```
 
 ## Limitations and next steps
 
-* Simulation only, with rasterised rendering; numbers on real orchard footage would differ.
+* Simulation, with rasterised rendering; the only real footage so far is one downloaded FPV
+  forest clip with no ground truth (above). Numbers on real orchard footage would differ.
   Isaac Lab / Isaac Sim needs at least an RTX 3070 and 32 GB of RAM, more than this PC
   has. Next: real orchard video through the ground station ([`ground_station.py --link
   video`](scripts/ground_station.py)) for the sim-to-real gap, then a Tello.

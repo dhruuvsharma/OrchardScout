@@ -34,6 +34,37 @@
    ]
   },
   {
+   "id": "attitude",
+   "kind": "module",
+   "title": "attitude.py",
+   "file": "orchardscout/attitude.py",
+   "line": 1,
+   "summary": "Camera attitude (roll and pitch) from the video alone, and a levelled virtual camera.",
+   "api": [
+    "AttitudeConfig",
+    "Attitude",
+    "roll_pitch()",
+    "up_from_roll_pitch()",
+    "line_segments()",
+    "plane_normals()",
+    "vertical_direction()",
+    "relative_rotation()",
+    "AttitudeEstimator",
+    "level_rotation()",
+    "warp_to()"
+   ]
+  },
+  {
+   "id": "attitude-from-trunk-lines",
+   "kind": "concept",
+   "title": "Attitude from trunk lines",
+   "file": "docs/knowledge/concepts.md",
+   "line": 259,
+   "anchor": "attitude-from-trunk-lines",
+   "summary": "[[attitude]], used by [[video_file]] (`ground_station.py --link video --level roll`): roll and pitch of a banking camera from the images alone. Trunks are vertical, so their image lines (LSD segments…",
+   "text": "[[attitude]], used by [[video_file]] (`ground_station.py --link video --level roll`): roll\nand pitch of a banking camera from the images alone. Trunks are vertical, so their image\nlines (LSD segments) meet at the vertical vanishing point, which is world 'up' in the camera\nframe: each segment and the camera centre span a plane with normal n, and up satisfies\nn . u = 0 for every trunk segment (RANSAC over pairs near the predicted up, then a weighted\nleast-squares refinement; the result does not depend on the focal length for roll, only\nfor pitch). Between frames, the rotation from KLT corners and the essential matrix predicts\nthe next up (a gyro substitute, rejected above 25 degrees per frame); a complementary\nfilter pulls the prediction towards the trunk measurement with a gain that grows with the\ninlier line length; measurements more than 20 degrees off are ignored unless 8 in a row\nagree; no upside-down solutions (no flips). Levelling rotates the image about the principal\npoint by the roll: an exact virtual rotation of the camera, so depth, odometry and maps see\na level camera; pixels outside the rotated frame are passed as `invalid` and get no depth,\nno features and no map updates ([[perception]], [[agent]]). Pitch is kept: the per-frame\nground plane already handles it (`--level full` also sets the pitch). Burned-in captions\nor OSD text: `--mask x0,y0,x1,y1,t0,t1` fills them in and marks them invalid."
+  },
+  {
    "id": "branch-approach-test",
    "kind": "experiment",
    "title": "Branch approach test",
@@ -138,6 +169,16 @@
    "anchor": "depth-anything-3-not-adopted-for-now",
    "summary": "Date: 2026-11-27. Decision: keep Depth Anything V2 Small (metric outdoor) as the default; DA3 Metric Large (ICLR 2026, Apache 2.0) is wired in (`--model da3-metric-large`) but not used.",
    "text": "- Date: 2026-11-27. Decision: keep Depth Anything V2 Small (metric outdoor) as the default;\n  DA3 Metric Large (ICLR 2026, Apache 2.0) is wired in (`--model da3-metric-large`) but not\n  used.\n- Why: on farm-world frames DA3 was worse in the simulator: median relative error 6.7 %\n  even with a perfect per-image scale, against 4.3 % for DA2 Small after the ground-plane\n  scale; and DA3 bends the nearest ground (fitted plane 13 deg off), so the ground-plane\n  scale fails (scale 1.39 instead of 0.80). 90 ms per frame (fp16), 2.2 GB. DA2 is\n  fine-tuned on synthetic driving scenes, which look like this simulator; DA3 may well be\n  better on real footage. A 2026 Jetson benchmark ranks DA3 Metric-L first among\n  monocular models with the true focal length (about 12 % AbsRel).\n- Revisit when: real video exists ([[real-video-test]]), or with a scale method that uses\n  the known camera pitch / IMU instead of fitting the plane's tilt."
+  },
+  {
+   "id": "depth-anything-v2-small-flat-on-real-forest-footage",
+   "kind": "failure",
+   "title": "Depth Anything V2 Small flat on real forest footage",
+   "file": "docs/knowledge/failures.md",
+   "line": 242,
+   "anchor": "depth-anything-v2-small-flat-on-real-forest-footage",
+   "summary": "Seen in: [[fpv-forest-video-test]], the first run (DA2 Small, as in the simulator).",
+   "text": "- Seen in: [[fpv-forest-video-test]], the first run (DA2 Small, as in the simulator).\n- What happened: the metric depth was almost constant over each frame (2.8-5.4 m raw, after\n  the ground-plane scale 0.8-1.0 m for trunks, ground and distant forest alike). Odometry\n  then integrated 14 m in 16.5 s, the heading swung by 180 degrees, and only 3 trees were\n  mapped.\n- Cause: the small metric outdoor model (fine-tuned on driving scenes) does not generalise to\n  a blurred, close forest view in portrait format; DA2 Large on the same frames shows trunks,\n  the ground slope and the far forest, DA3 Metric Large something in between.\n- Status: open for the small model. Real footage uses `--model da2-large` (0.35 s per frame\n  at 360 x 640 on this PC, thermally paced)."
   },
   {
    "id": "depth-evaluation",
@@ -380,6 +421,16 @@
    "text": "- Superseded on the home PC by [[fp16-depth-on-the-rtx-2060-super]].\n- Decision: run the depth network in fp32 (`depth.py`, `fp16=False`).\n- Why: on the GTX 1650, fp16 was 3-4x slower (no tensor cores). fp32: 136 ms at input 518,\n  71 ms at 392, 33 ms at 266.\n- Revisit: on the RTX 2060 SUPER (Turing: fp16 tensor cores, no bf16) fp16 takes 26 ms and fp32\n  56 ms per frame ([[home-pc-benchmark]]). Pending: confirm on orchard frames, then switch the\n  default."
   },
   {
+   "id": "fpv-forest-video-test",
+   "kind": "experiment",
+   "title": "FPV forest video test",
+   "file": "docs/knowledge/experiments.md",
+   "line": 310,
+   "anchor": "fpv-forest-video-test",
+   "summary": "Date: 2026-11-28. Commit 95e0aff (levelling 6d8090b), `runs/fpv_test` (rec3, fpv3).",
+   "text": "- Date: 2026-11-28. Commit 95e0aff (levelling 6d8090b), `runs/fpv_test` (rec3, fpv3).\n- Input: a 16.5 s YouTube Shorts FPV clip (not ours, not in the repository): a racing drone\n  through a dense spruce forest, 720 x 1280 portrait, 30 frames/s, heavy motion blur, a\n  burned-in caption for 1.9 s. No ground truth, nothing scored.\n- Command: `ground_station.py --link video --video \"tests/Test Video/Test Video.mp4\"\n  --every 1 --width 360 --vfov 70 --level roll --pitch 9 --no-rows --no-explore\n  --model da2-large --mask 70,270,650,355,0,1.9 --record runs/fpv_test/rec3\n  --gpu-temp-limit 66`. Assumed: vertical field of view 70 degrees, flight height 1.0 m.\n- Attitude ([[attitude-from-trunk-lines]]): trunk measurement in 93.1 % of frames, roll -68.8\n  to +38.2 degrees (median |roll| 7.9), pitch -35 to +12 degrees (median about -9).\n- First run with DA2 Small: flat depth, 14 m path, 3 trees\n  ([[depth-anything-v2-small-flat-on-real-forest-footage]]).\n- DA2 Large: odometry lost 1 of 495 frames; path 43 m in 16.5 s (2.6 m/s at the assumed\n  height; turns almost fully round during the near-miss at 5-7 s, unverified); 39 trees\n  mapped (17 small, 12 medium, 10 unmeasured), median trunk width 11 cm, median nearest\n  neighbour 1.1 m; 114,554 voxels. Both look small for this stand, so the true scale is\n  probably larger (the drone higher than 1 m). Depth 0.36 s per frame; 18 min wall time\n  with the GPU guard pausing 315 times (peak 64 C).\n- Repeatability: run 2 (same settings, before the map-box change) gave identical numbers.\n- Video: `runs/fpv_test/orchardscout_fpv_forest_test.mp4` (`make_fpv_video.py`), kept out\n  of the repository (the clip is someone else's).\n- Conclusion: roll from trunk lines works on real banking footage and the ground station\n  runs on it; metric scale needs a known height or a second cue; DA2 Small is not usable on\n  real forest footage."
+  },
+  {
    "id": "freeze-before-held-out-runs",
    "kind": "decision",
    "title": "Freeze before held-out runs",
@@ -437,7 +488,7 @@
    "kind": "status",
    "title": "GPU rules on this PC",
    "file": "docs/knowledge/STATUS.md",
-   "line": 39,
+   "line": 42,
    "anchor": "gpu-rules-on-this-pc",
    "summary": "At most two camera runs at once (a networked flight counts as one). Keep `tools/gpu_watchdog.py --match scripts --pause-at 62 --resume-at 56` running during batches; stop it only via the stop file (`…",
    "text": "- At most two camera runs at once (a networked flight counts as one). Keep\n  `tools/gpu_watchdog.py --match scripts --pause-at 62 --resume-at 56` running during\n  batches; stop it only via the stop file (`runs/gpu_watchdog.stop`). Not with real-time\n  runs (a suspended drone looks like a lost link). At 65 C the reading overshot to 71 C\n  twice; the user's limit is 70 C."
@@ -481,7 +532,7 @@
    "kind": "status",
    "title": "Hardware plan",
    "file": "docs/knowledge/STATUS.md",
-   "line": 55,
+   "line": 59,
    "anchor": "hardware-plan",
    "summary": "A drone under 250 g first (Tello-type, or Crazyflie 2.1 + AI-deck); in Japan 100 g and up must be registered (a Tello is 80 g). `orchardscout/link/tello.py` is written to the SDK docs, untested; meas…",
    "text": "- A drone under 250 g first (Tello-type, or Crazyflie 2.1 + AI-deck); in Japan 100 g and up\n  must be registered (a Tello is 80 g). `orchardscout/link/tello.py` is written to the SDK\n  docs, untested; measure stick-to-velocity gains and latency first."
@@ -630,6 +681,16 @@
    "text": "Trunks seen again pull the position back, translation only, with an anisotropic gate (0.6 m\nalong the rows, 1.2 m across) and gain 0.5. Rotation from a few landmarks random-walked the\nheading, so it is not used. In [[mapping]]."
   },
   {
+   "id": "level-the-roll-only-for-banking-video",
+   "kind": "decision",
+   "title": "Level the roll only for banking video",
+   "file": "docs/knowledge/decisions.md",
+   "line": 203,
+   "anchor": "level-the-roll-only-for-banking-video",
+   "summary": "Date: 2026-11-28. Decision: for FPV video, remove the roll (image rotation about the principal point) and keep the pitch; the camera's nominal pitch is set from the clip (`--pitch`, here 9 degrees do…",
+   "text": "- Date: 2026-11-28. Decision: for FPV video, remove the roll (image rotation about the\n  principal point) and keep the pitch; the camera's nominal pitch is set from the clip\n  (`--pitch`, here 9 degrees down, the median estimate).\n- Why: the pipeline already follows pitch through the per-frame ground plane (gate 25\n  degrees), while roll breaks the bottom-band ground fit, the sky rule and the depth\n  network's upright prior. Levelling pitch too would rotate the view by up to 25 degrees on\n  this clip and blank a quarter of the frame.\n- Alternatives: full levelling (`--level full`); a logged IMU (the right answer for our own\n  flights; not available for downloaded footage).\n- Revisit when: footage with a logged IMU exists, or pitch swings exceed the ground gate."
+  },
+  {
    "id": "livelock-beside-a-trunk",
    "kind": "failure",
    "title": "Livelock beside a trunk",
@@ -773,7 +834,7 @@
    "kind": "status",
    "title": "Next steps",
    "file": "docs/knowledge/STATUS.md",
-   "line": 34,
+   "line": 37,
    "anchor": "next-steps",
    "summary": "Real phone video through `ground_station.py --link video --calib` ([[real-video-test]]), then a Tello ([[hardware-plan]]); loop closure against [[edge-drift-on-long-flights]].",
    "text": "- Real phone video through `ground_station.py --link video --calib` ([[real-video-test]]),\n  then a Tello ([[hardware-plan]]); loop closure against [[edge-drift-on-long-flights]]."
@@ -796,7 +857,7 @@
    "line": 6,
    "anchor": "now",
    "summary": "Commit 4848b17 is the frozen reference code for the classic-world README results ([[final-totals]], [[frozen-code-is-the-reported-reference]]). `main` (pushed) = explorer-v2 + realism work ([[realist…",
-   "text": "- Commit 4848b17 is the frozen reference code for the classic-world README results\n  ([[final-totals]], [[frozen-code-is-the-reported-reference]]). `main` (pushed) =\n  explorer-v2 + realism work ([[realistic-world]], [[hazard-grid]], [[bump-detection]],\n  [[gpu-thermal-guard]]).\n- Branch `world3d` (not pushed): [[farm-world]], [[voxel-map]] (3-D world of cubes,\n  viewer / GLB / PLY), [[image-filters]], [[drone-link]] (sim drone and ground station over\n  UDP, H.264, Wi-Fi emulation, Tello and video sources, calibration). README section\n  \"3-D map, image filters and the drone link\". Results: [[3-d-map-evaluation]] (F at 0.2 m:\n  perfect 0.86, DA2 Small 0.76, DA2 Large 0.81), [[filter-evaluation]],\n  [[networked-flights-v1]], [[networked-flights-v2]], [[farm-world-trunks-and-odometry]].\n- `main` = `world3d` (pushed 2026-11-27, fd058b7 and later). Update video:\n  `docs/media/orchardscout_update.mp4` ([[flight-recorder-and-dashboard-video]]).\n- To re-run: medium #0 over Wi-Fi (stopped by a harness bug, fixed:\n  [[lockstep-timeout-during-thermal-suspension]]) and small #2 with DA2 Large (stopped by\n  hand). DA2 Large small #0 flight failed (pose error 7.6 m): cause open."
+   "text": "- Commit 4848b17 is the frozen reference code for the classic-world README results\n  ([[final-totals]], [[frozen-code-is-the-reported-reference]]). `main` (pushed) =\n  explorer-v2 + realism work ([[realistic-world]], [[hazard-grid]], [[bump-detection]],\n  [[gpu-thermal-guard]]).\n- `main` = `world3d` (pushed 2026-11-27 up to 937a1c7): [[farm-world]], [[voxel-map]],\n  [[image-filters]], [[drone-link]]; results [[3-d-map-evaluation]], [[filter-evaluation]],\n  [[networked-flights-v2]]; update video `docs/media/orchardscout_update.mp4`\n  ([[flight-recorder-and-dashboard-video]]).\n- `world3d` local, not pushed (6d8090b, 95e0aff and notes): roll levelling for banking video\n  ([[attitude-from-trunk-lines]]), tested on a downloaded FPV forest clip\n  ([[fpv-forest-video-test]]): roll found in 93 % of frames, 39 trees, but the scale rests\n  on an assumed height, and DA2 Small fails on real footage (use DA2 Large). Its video is in\n  `runs/fpv_test` only: the clip is someone else's, do not commit it.\n- To re-run: medium #0 over Wi-Fi (stopped by a harness bug, fixed:\n  [[lockstep-timeout-during-thermal-suspension]]) and small #2 with DA2 Large (stopped by\n  hand). DA2 Large small #0 flight failed (pose error 7.6 m): cause open."
   },
   {
    "id": "obstacles-only-from-trunk-clusters",
@@ -843,10 +904,10 @@
    "kind": "status",
    "title": "Open problems (in order)",
    "file": "docs/knowledge/STATUS.md",
-   "line": 24,
+   "line": 25,
    "anchor": "open-problems-in-order",
    "summary": "Farm world: odometry drift (~3 % of distance) and trellis posts mapped as trees make row lengths 16-28 % long ([[posts-mapped-as-trees]], [[ruts-bias-the-ground-plane-scale]]).",
-   "text": "1. Farm world: odometry drift (~3 % of distance) and trellis posts mapped as trees make row\n   lengths 16-28 % long ([[posts-mapped-as-trees]], [[ruts-bias-the-ground-plane-scale]]).\n2. Wires (trellis, fences) are invisible ([[wires-are-invisible-to-the-camera]]); obstacles\n   from monocular depth in general ([[low-branch-contacts]]).\n3. Real time: ~0.2 s per frame on this PC; DA2 Large (best 3-D map) 0.12 s for depth alone.\n4. Labels: trunk 0.45, branch 0.17 IoU from rules; a learned segmentation (e.g. distilled\n   from SAM 3 on real footage) is the next step."
+   "text": "1. Farm world: odometry drift (~3 % of distance) and trellis posts mapped as trees make row\n   lengths 16-28 % long ([[posts-mapped-as-trees]], [[ruts-bias-the-ground-plane-scale]]).\n2. Wires (trellis, fences) are invisible ([[wires-are-invisible-to-the-camera]]); obstacles\n   from monocular depth in general ([[low-branch-contacts]]).\n3. Real time: ~0.2 s per frame on this PC; DA2 Large (best 3-D map) 0.12 s for depth alone.\n4. Labels: trunk 0.45, branch 0.17 IoU from rules; a learned segmentation (e.g. distilled\n   from SAM 3 on real footage) is the next step.\n5. Real footage: metric scale without a known height; DA2 Small fails, DA2 Large costs\n   0.36 s per frame ([[fpv-forest-video-test]])."
   },
   {
    "id": "orchard",
@@ -930,10 +991,10 @@
    "kind": "status",
    "title": "Real video test",
    "file": "docs/knowledge/STATUS.md",
-   "line": 47,
+   "line": 50,
    "anchor": "real-video-test",
    "summary": "Phone 1x lens, landscape 1080p30, stabilisation off, focus/exposure locked, about 1 m high, tilted so the bottom tenth is ground; walk an alley and return to a marked start (loop gap = drift); pace a…",
-   "text": "- Phone 1x lens, landscape 1080p30, stabilisation off, focus/exposure locked, about 1 m high,\n  tilted so the bottom tenth is ground; walk an alley and return to a marked start (loop gap\n  = drift); pace a few tree spacings; film a checkerboard ~20 s for calibration\n  (`calibrate_camera.py`), then `ground_station.py --link video --video ... --calib ...\n  --no-explore`. Risks: [[expected-on-real-footage]]."
+   "text": "- Phone 1x lens, landscape 1080p30, stabilisation off, focus/exposure locked, about 1 m high,\n  tilted so the bottom tenth is ground; walk an alley and return to a marked start (loop gap\n  = drift); pace a few tree spacings; film a checkerboard ~20 s for calibration\n  (`calibrate_camera.py`), then `ground_station.py --link video --video ... --calib ...\n  --no-explore --model da2-large` (`--level roll` if the camera banks). Risks:\n  [[expected-on-real-footage]]."
   },
   {
    "id": "realism-v1",
@@ -1225,6 +1286,24 @@
    ]
   },
   {
+   "id": "script:make_fpv_video",
+   "kind": "script",
+   "title": "make_fpv_video.py",
+   "file": "scripts/make_fpv_video.py",
+   "line": 1,
+   "summary": "Compose the FPV forest test video (1920x1080): a real FPV clip (not ours, a banking racing drone in a dense spruce forest) through the ground station with roll levelling.",
+   "api": [
+    "extract_raw()",
+    "horizon_points()",
+    "up_vec()",
+    "draw_attitude()",
+    "Plot",
+    "Dashboard",
+    "Orbit",
+    "tilt_card()"
+   ]
+  },
+  {
    "id": "script:make_map_page",
    "kind": "script",
    "title": "make_map_page.py",
@@ -1506,6 +1585,23 @@
    "api": [
     "Terrain",
     "FarmTerrain"
+   ]
+  },
+  {
+   "id": "test:test_attitude",
+   "kind": "test",
+   "title": "test_attitude.py",
+   "file": "tests/test_attitude.py",
+   "line": 1,
+   "summary": "Attitude from trunk lines, levelling, and invalid pixels in perception.",
+   "api": [
+    "camera_rotation()",
+    "forest_image()",
+    "test_roll_pitch_round_trip()",
+    "test_vertical_direction_from_trunks()",
+    "test_estimator_tracks_roll()",
+    "test_levelling_removes_roll_keeps_pitch()",
+    "test_perception_ignores_invalid_pixels()"
    ]
   },
   {
@@ -2112,6 +2208,26 @@
    "kind": "imports"
   },
   {
+   "src": "attitude-from-trunk-lines",
+   "dst": "agent",
+   "kind": "link"
+  },
+  {
+   "src": "attitude-from-trunk-lines",
+   "dst": "attitude",
+   "kind": "link"
+  },
+  {
+   "src": "attitude-from-trunk-lines",
+   "dst": "perception",
+   "kind": "link"
+  },
+  {
+   "src": "attitude-from-trunk-lines",
+   "dst": "video_file",
+   "kind": "link"
+  },
+  {
    "src": "bump-detection",
    "dst": "explore",
    "kind": "link"
@@ -2144,6 +2260,11 @@
   {
    "src": "depth-anything-3-not-adopted-for-now",
    "dst": "real-video-test",
+   "kind": "link"
+  },
+  {
+   "src": "depth-anything-v2-small-flat-on-real-forest-footage",
+   "dst": "fpv-forest-video-test",
    "kind": "link"
   },
   {
@@ -2419,6 +2540,21 @@
   {
    "src": "fp32-depth-on-gtx-1650",
    "dst": "depth",
+   "kind": "mentions"
+  },
+  {
+   "src": "fpv-forest-video-test",
+   "dst": "attitude-from-trunk-lines",
+   "kind": "link"
+  },
+  {
+   "src": "fpv-forest-video-test",
+   "dst": "depth-anything-v2-small-flat-on-real-forest-footage",
+   "kind": "link"
+  },
+  {
+   "src": "fpv-forest-video-test",
+   "dst": "script:make_fpv_video",
    "kind": "mentions"
   },
   {
@@ -2718,6 +2854,11 @@
   },
   {
    "src": "now",
+   "dst": "attitude-from-trunk-lines",
+   "kind": "link"
+  },
+  {
+   "src": "now",
    "dst": "bump-detection",
    "kind": "link"
   },
@@ -2733,11 +2874,6 @@
   },
   {
    "src": "now",
-   "dst": "farm-world-trunks-and-odometry",
-   "kind": "link"
-  },
-  {
-   "src": "now",
    "dst": "filter-evaluation",
    "kind": "link"
   },
@@ -2749,6 +2885,11 @@
   {
    "src": "now",
    "dst": "flight-recorder-and-dashboard-video",
+   "kind": "link"
+  },
+  {
+   "src": "now",
+   "dst": "fpv-forest-video-test",
    "kind": "link"
   },
   {
@@ -2774,11 +2915,6 @@
   {
    "src": "now",
    "dst": "lockstep-timeout-during-thermal-suspension",
-   "kind": "link"
-  },
-  {
-   "src": "now",
-   "dst": "networked-flights-v1",
    "kind": "link"
   },
   {
@@ -2829,6 +2965,11 @@
   {
    "src": "offboard-compute-over-a-udp-link",
    "dst": "hardware-plan",
+   "kind": "link"
+  },
+  {
+   "src": "open-problems-in-order",
+   "dst": "fpv-forest-video-test",
    "kind": "link"
   },
   {
@@ -3397,6 +3538,26 @@
    "kind": "imports"
   },
   {
+   "src": "script:make_fpv_video",
+   "dst": "export3d",
+   "kind": "imports"
+  },
+  {
+   "src": "script:make_fpv_video",
+   "dst": "record",
+   "kind": "imports"
+  },
+  {
+   "src": "script:make_fpv_video",
+   "dst": "scene",
+   "kind": "imports"
+  },
+  {
+   "src": "script:make_fpv_video",
+   "dst": "viz",
+   "kind": "imports"
+  },
+  {
    "src": "script:make_map_page",
    "dst": "export3d",
    "kind": "imports"
@@ -3654,6 +3815,21 @@
   {
    "src": "tello",
    "dst": "ground",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_attitude",
+   "dst": "attitude",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_attitude",
+   "dst": "perception",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_attitude",
+   "dst": "vo",
    "kind": "imports"
   },
   {
@@ -4004,6 +4180,11 @@
   {
    "src": "trunk_vision",
    "dst": "geometry",
+   "kind": "imports"
+  },
+  {
+   "src": "video_file",
+   "dst": "attitude",
    "kind": "imports"
   },
   {

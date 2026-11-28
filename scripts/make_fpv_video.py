@@ -117,7 +117,7 @@ def draw_attitude(img: np.ndarray, s: dict, K: np.ndarray, k: float,
 class Plot:
     """Roll and pitch over the clip (static background) with a moving cursor."""
 
-    def __init__(self, states: list[dict], size=(640, 200), roll_lim=75, pitch_lim=40):
+    def __init__(self, states: list[dict], size=(640, 210), roll_lim=75, pitch_lim=40):
         self.w, self.h = size
         self.n = len(states)
         self.roll = np.array([s["telem"].get("roll_deg", 0.0) for s in states])
@@ -129,21 +129,27 @@ class Plot:
         self.y0 = 34
         for r in range(2):
             ya, yb = self._band(r)
-            cv2.line(bg, (40, (ya + yb) // 2), (self.w - 10, (ya + yb) // 2), (60, 66, 74), 1)
+            cv2.line(bg, (60, (ya + yb) // 2), (self.w - 10, (ya + yb) // 2), (70, 76, 84), 1)
+            cv2.line(bg, (60, ya), (self.w - 10, ya), (44, 50, 57), 1)
+            cv2.line(bg, (60, yb), (self.w - 10, yb), (44, 50, 57), 1)
         self._curve(bg, self.roll, 0, ACCENT)
         self._curve(bg, self.pitch, 1, TEAL)
-        # where the trunk measurement was missing (prediction only)
-        for i in np.flatnonzero(~self.meas):
+        self.ticks = []
+        for sec in range(0, int(self.t[-1]) + 1, 5):
+            x = self._x(int(np.argmin(np.abs(self.t - sec))))
+            cv2.line(bg, (x, self.h - 30), (x, self.h - 25), MUTED, 1)
+            self.ticks.append((x, sec))
+        for i in np.flatnonzero(~self.meas):  # no trunk fix: rotation only
             x = self._x(i)
-            bg[self.h - 8:self.h - 3, x:x + 2] = BAD
+            bg[self.h - 22:self.h - 17, x:x + 2] = BAD
         self.bg = bg
 
     def _band(self, r: int) -> tuple[int, int]:
-        hh = (self.h - self.y0 - 14) // 2
-        return self.y0 + r * hh, self.y0 + (r + 1) * hh - 6
+        hh = (self.h - self.y0 - 34) // 2
+        return self.y0 + r * hh + 4 * r, self.y0 + (r + 1) * hh - 6 + 4 * r
 
     def _x(self, i: float) -> int:
-        return int(40 + (self.w - 50) * i / max(self.n - 1, 1))
+        return int(60 + (self.w - 70) * i / max(self.n - 1, 1))
 
     def _y(self, v: float, r: int) -> int:
         ya, yb = self._band(r)
@@ -157,18 +163,19 @@ class Plot:
     def render(self, j: int) -> tuple[np.ndarray, list]:
         img = self.bg.copy()
         x = self._x(j)
-        cv2.line(img, (x, self.y0 - 4), (x, self.h - 10), (230, 230, 230), 1)
+        cv2.line(img, (x, self.y0 - 4), (x, self.h - 26), (230, 230, 230), 1)
         for r, v in ((0, self.roll[j]), (1, self.pitch[j])):
             cv2.circle(img, (x, self._y(v, r)), 5, (255, 255, 255), -1, cv2.LINE_AA)
-        labels = [(8, 18, "camera attitude from the video (no IMU)", 16, TEXT, "b", "lm")]
+        labels = [(8, 18, "camera attitude from the video (no IMU)", 16, TEXT, "b", "lm"),
+                  (self.w - 8, 18, "red ticks: no trunk fix (rotation only)", 13, MUTED, "r",
+                   "rm")]
         for r, (name, col, lim) in enumerate((("roll", ACCENT, self.lims[0]),
                                               ("pitch", TEAL, self.lims[1]))):
             ya, yb = self._band(r)
-            labels += [(8, (ya + yb) // 2, name, 14, col, "b", "lm"),
-                       (36, ya + 6, f"+{lim}°", 11, MUTED, "r", "rm"),
-                       (36, yb - 4, f"−{lim}°", 11, MUTED, "r", "rm")]
-        labels.append((self.w - 8, 18, f"roll {self.roll[j]:+.0f}°   pitch {self.pitch[j]:+.0f}°"
-                       , 16, TEXT, "b", "rm"))
+            labels += [(8, (ya + yb) // 2 - 8, name, 15, col, "b", "lm"),
+                       (8, (ya + yb) // 2 + 10, f"±{lim}°", 12, MUTED, "r", "lm")]
+        for x_, sec in self.ticks:
+            labels.append((x_, self.h - 10, f"{sec} s", 12, MUTED, "r", "mm"))
         return img, labels
 
 
@@ -270,7 +277,7 @@ class Dashboard:
         pimg, plabels = self.plot.render(j)
         paste(img, pimg, 16, yb)
         mp_ = cv2.imread(str(self.rec / "map" / f"{n:05d}.jpg"))
-        my = yb + 210
+        my = yb + 220
         if mp_ is not None:
             paste(img, mp_[..., ::-1], 16, my, (H - my - 8, H - my - 8))
         fw, fh = 205, 364
@@ -317,9 +324,12 @@ class Dashboard:
             for args in plabels:
                 x, y, s_, size, col, kind, anc = args
                 t(16 + x, yb + y, s_, size, col, kind, anc)
-            t(mx, my + 14, "2-D map (own frame)", 15, TEXT, "b", "lm")
-            t(mx, my + 38, "trunks, free space,", 14, MUTED, "r", "lm")
-            t(mx, my + 58, "path", 14, MUTED, "r", "lm")
+            t(mx, my + 14, "2-D map (own frame)", 16, TEXT, "b", "lm")
+            for k_, s_ in enumerate(["light: free space seen", "dots: trunks, by measured",
+                                     "    size (orange small, red", "    medium); yellow: hazards",
+                                     "blue: path, own estimate", "no rows in a forest:",
+                                     "    row priors switched off"]):
+                t(mx, my + 40 + 22 * k_, s_, 14, MUTED, "r", "lm")
             self._params(t, s, j)
         return img
 
@@ -423,6 +433,8 @@ class Orbit:
         img = render_view(self.c, col, self.v, eye, self.centre, size=(H, W), fov_deg=50,
                           exposed=self.ex, fog=(d, 2.6 * d), trajectory=self.traj,
                           background=(14, 17, 21))
+        for ya, yb in ((0, 125), (H - 75, H)):
+            img[ya:yb] = (0.35 * img[ya:yb] + 0.65 * np.array((14, 17, 21))).astype(np.uint8)
         with Text(img) as t:
             t(40, 50, "The 3-D world built from the 16.5 s clip", 40, TEXT, "b", "lm")
             t(40, 100, f"{len(self.c):,} occupied 10 cm voxels; mapped trunks drawn as solid "
@@ -582,40 +594,52 @@ def main() -> None:
     put_pool(_init_orbit, (args.prefix, 16.0), _render_orbit, int(16.0 * FPS), "orbit")
     tm = res.get("timing_ms", {})
     tr = res.get("trees", {})
-    est_s = json.loads(Path(f"{args.prefix}_estimate.json").read_text())
-    n_trees = sum(v for k, v in tr.items())
+    n_trees = sum(tr.values())
     dist = dash.dist[-1]
     dur = dash.t_src[-1] - dash.t_src[0]
+    z = np.load(f"{args.prefix}_trajectory.npz")
+    dia = z["diameters"][np.isfinite(z["diameters"])]
+    trunks = z["trunks"]
+    nn = ([np.sort(np.linalg.norm(trunks - q, axis=1))[1] for q in trunks]
+          if len(trunks) > 1 else [float("nan")])
+    med_d, med_nn = 100 * float(np.median(dia)), float(np.median(nn))
     put(card("Results on this clip", [
-        ("t", [["", "value"],
-               ["frames processed", f"{res['frames_processed']} (every frame, 30/s)"],
-               ["roll found from trunk lines", f"{100 * att.get('trunk_measured_frac', 0):.0f} %"
-                " of frames (rest: rotation only)"],
+        ("t", [["measure", "this clip"],
+               ["frames processed", f"{res['frames_processed']} (every frame of the clip)"],
+               ["roll from trunk lines", f"{100 * att.get('trunk_measured_frac', 0):.0f} % of "
+                "frames; the rest bridged by frame-to-frame rotation"],
                ["roll range / median |roll|", f"{att.get('roll_deg', [0, 0])[0]:+.0f}° to "
-                f"{att.get('roll_deg', [0, 0])[1]:+.0f}° / {att.get('abs_roll_median', 0)}°"],
-               ["odometry lost", f"{res.get('vo_lost_frames', 0)} frames"],
-               ["path (own estimate)", f"{dist:.0f} m in {dur:.1f} s ({dist / max(dur, 1e-6):.1f}"
-                " m/s), at the assumed 1 m height"],
-               ["trees mapped", f"{n_trees} (small {tr.get('small', 0)}, medium "
-                f"{tr.get('medium', 0)}, large {tr.get('large', 0)})"],
-               ["3-D world", f"{est_s.get('voxels', {}).get('occupied', 0):,} cubes of 10 cm"],
+                f"{att.get('roll_deg', [0, 0])[1]:+.0f}°  /  {att.get('abs_roll_median', 0)}°"],
+               ["odometry lost", f"{res.get('vo_lost_frames', 0)} of "
+                f"{res['frames_processed']} frames"],
+               ["path (own estimate)", f"{dist:.0f} m in {dur:.1f} s, "
+                f"{dist / max(dur, 1e-6):.1f} m/s at the assumed 1 m height"],
+               ["trees mapped", f"{n_trees}  (small {tr.get('small', 0)}, medium "
+                f"{tr.get('medium', 0)}, large {tr.get('large', 0)}, unmeasured "
+                f"{tr.get('unmeasured', 0)})"],
+               ["trunk width / spacing", f"median {med_d:.0f} cm  /  {med_nn:.1f} m to the "
+                "nearest mapped tree"],
+               ["3-D world", f"{res.get('voxels', {}).get('occupied', 0):,} cubes of 10 cm"],
                ["time per frame", f"depth {tm.get('ms_depth', 0):.0f} ms, odometry "
                 f"{tm.get('ms_vo', 0):.0f}, 2-D map {tm.get('ms_map', 0):.0f}, 3-D map "
-                f"{tm.get('ms_voxels', 0):.0f}"]], [560, 1060]),
-        ("note", "Depth Anything V2 Small (our simulator default) gave an almost flat depth "
-                 "map on this footage; V2 Large was used."),
-    ], 12.0))
+                f"{tm.get('ms_voxels', 0):.0f} (GPU held at or below "
+                f"{res.get('gpu', {}).get('gpu_max_c', 0):.0f} °C)"]], [400, 1000]),
+        ("note", "Depth Anything V2 Small, our simulator default, gave an almost flat depth map "
+                 "on this footage; V2 Large was used."),
+    ], 13.0))
     put(card("What this test shows, and what it cannot", [
         ("h", "Works"),
-        "Roll from trunks: stable through banks to about 70°, with no IMU",
-        "The ground station runs unchanged on a real, levelled video",
+        "Roll from the trunk lines holds through banks of about 70°, with no IMU",
+        "The ground station runs on real, levelled video: depth, odometry, filters, maps",
         ("h", "Limits"),
-        "Scale rests on an assumed flight height (1 m) and a guessed field of view (70°)",
-        "Motion blur at 5-6 s (near the tree) leaves little to track",
-        "No ground truth: the map and path here can only be judged by eye",
+        "Scale rests on an assumed 1 m flight height and a guessed 70° field of view",
+        f"Mapped trunks are {med_d:.0f} cm wide and {med_nn:.1f} m apart: small, so the true "
+        "scale is probably larger",
+        "The path turns almost fully round in the near-miss (5-7 s), in heavy blur: unverified",
+        "No ground truth: map and path can only be judged by eye",
         ("h", "Next"),
-        "Our own footage with a calibrated camera and a logged IMU (Tello / phone test)",
-    ], 12.0))
+        "Our own footage: calibrated camera, logged IMU and height (phone test, then a Tello)",
+    ], 13.0))
     put(card("OrchardScout", [
         "Camera-only drone exploration of orchards: simulation, ground station, real video",
         ("note", "github.com/dhruuvsharma/OrchardScout"),

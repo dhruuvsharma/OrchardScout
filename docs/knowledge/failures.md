@@ -238,3 +238,16 @@ Not seen yet; risks for [[real-video-test]]:
   escaped the pause.
 - Status: fixed in fd058b7: the drone ignores time it was frozen (a gap of more than 5 s in
   its wait loop), and the watchdog also suspends runs that appear during a pause.
+
+## Depth Anything V2 Small flat on real forest footage
+
+- Seen in: [[fpv-forest-video-test]], the first run (DA2 Small, as in the simulator).
+- What happened: the metric depth was almost constant over each frame (2.8-5.4 m raw, after
+  the ground-plane scale 0.8-1.0 m for trunks, ground and distant forest alike). Odometry
+  then integrated 14 m in 16.5 s, the heading swung by 180 degrees, and only 3 trees were
+  mapped.
+- Cause: the small metric outdoor model (fine-tuned on driving scenes) does not generalise to
+  a blurred, close forest view in portrait format; DA2 Large on the same frames shows trunks,
+  the ground slope and the far forest, DA3 Metric Large something in between.
+- Status: open for the small model. Real footage uses `--model da2-large` (0.35 s per frame
+  at 360 x 640 on this PC, thermally paced).
