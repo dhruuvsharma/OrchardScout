@@ -8,6 +8,8 @@ was computed from.
     python scripts/ground_station.py --link udp --out runs/net          # simulated drone
     python scripts/ground_station.py --link tello --model da2-small     # a Tello (untested)
     python scripts/ground_station.py --link video --video walk.mp4 --calib phone.json
+    python scripts/ground_station.py --link video --video fpv.mp4 --every 1 --width 360 \
+        --vfov 70 --level roll --pitch 9 --no-rows --no-explore   # banking FPV footage
 
 Outputs in ``--out`` (prefix ``--tag``): ``*_estimate.json`` (orchard size, tree classes,
 timing, link statistics), ``*_trajectory.npz``, ``*_map.png`` (2-D map), and the 3-D map
@@ -62,8 +64,14 @@ def open_link(args):
                          altitude=cal.get("altitude", args.altitude), dist=cal.get("dist"))
     from orchardscout.link.video_file import VideoFileLink
 
+    masks = [tuple(float(v) for v in m.split(",")) for m in args.mask]
+    if any(len(m) != 6 for m in masks):
+        raise SystemExit("--mask takes x0,y0,x1,y1,t0,t1")
     return VideoFileLink(args.video, args.calib, every=args.every, pitch_deg=args.pitch,
-                         altitude=args.altitude)
+                         altitude=args.altitude, resize_width=args.width,
+                         hfov_deg=args.hfov, vfov_deg=args.vfov, level=args.level,
+                         level_pitch=args.level_pitch, masks=masks, start_s=args.start,
+                         end_s=args.end)
 
 
 def main() -> None:
@@ -76,6 +84,20 @@ def main() -> None:
     ap.add_argument("--video", default=None)
     ap.add_argument("--calib", default=None, help="camera calibration JSON (K, width, ...)")
     ap.add_argument("--every", type=int, default=3, help="video: use every n-th frame")
+    ap.add_argument("--width", type=int, default=640, help="video: working width, px")
+    ap.add_argument("--hfov", type=float, default=70.0,
+                    help="video without --calib: horizontal field of view, deg")
+    ap.add_argument("--vfov", type=float, default=None,
+                    help="video without --calib: vertical field of view, deg (overrides --hfov)")
+    ap.add_argument("--level", default="off", choices=["off", "roll", "full"],
+                    help="video: remove the camera roll (and pitch: full), estimated from "
+                         "trunk lines and frame-to-frame rotation")
+    ap.add_argument("--level-pitch", type=float, default=None,
+                    help="--level full: optical-axis elevation, deg (default -pitch)")
+    ap.add_argument("--mask", action="append", default=[],
+                    help="video: burned-in overlay box x0,y0,x1,y1,t0,t1 (source px, s)")
+    ap.add_argument("--start", type=float, default=0.0, help="video: start time, s")
+    ap.add_argument("--end", type=float, default=None, help="video: end time, s")
     ap.add_argument("--pitch", type=float, default=5.0, help="camera mount pitch, deg down")
     ap.add_argument("--altitude", type=float, default=1.0, help="flight height, m")
     ap.add_argument("--model", default="da2-small")
@@ -86,6 +108,8 @@ def main() -> None:
     ap.add_argument("--no-filters", action="store_true",
                     help="no rule-based class labels for the voxels")
     ap.add_argument("--no-explore", action="store_true", help="map only, never steer")
+    ap.add_argument("--no-rows", action="store_true",
+                    help="not an orchard (e.g. a forest): no row compass or lattice corrections")
     ap.add_argument("--max-frames", type=int, default=30000)
     ap.add_argument("--show", action="store_true", help="live window (camera, depth, map)")
     ap.add_argument("--record", default=None,
@@ -111,6 +135,9 @@ def main() -> None:
                           input_size=args.input_size)
     cfg = AgentConfig(voxels=not args.no_voxels)
     cfg.voxel.voxel = args.voxel
+    if args.no_rows:
+        cfg.trunk.compass_gain = 0.0
+        cfg.trunk.lattice_gain = 0.0
     analyzer = None if args.no_filters else FrameAnalyzer(K)
     last_info: dict = {}
 
@@ -130,10 +157,13 @@ def main() -> None:
         rec = FlightRecorder(args.record, {
             "camera": {k: cam[k] for k in ("width", "height", "pitch_deg", "altitude")},
             "K": K.tolist(), "model": args.model, "link": args.link,
-            "voxel_m": args.voxel, "filters": analyzer is not None},
-            voxel_every=args.record_voxels_every)
+            "voxel_m": args.voxel, "filters": analyzer is not None,
+            "video": args.video, "level": args.level, "rows": not args.no_rows,
+            "camera_full": {k: v for k, v in cam.items() if k != "K"}},
+            voxel_every=args.record_voxels_every,
+            tile=(320, 180) if cam["height"] > cam["width"] else (240, 320))
 
-    traj, seqs, lat = [], [], []
+    traj, seqs, lat, att = [], [], [], []
     status, t0, n = "link_closed", time.perf_counter(), 0
     idle = 0
     v, w = np.zeros(2), 0.0
@@ -151,7 +181,10 @@ def main() -> None:
         idle = 0
         n += 1
         guard.step()
-        res = agent.step(fr.rgb)
+        res = agent.step(fr.rgb, invalid=fr.invalid)
+        if "roll_deg" in fr.telemetry:
+            att.append((fr.telemetry["roll_deg"], fr.telemetry["pitch_deg"],
+                        fr.telemetry["att_measured"]))
         if res.T_M_cam is None:  # no ground plane yet: turn slowly until one is visible
             link.send_command(fr.seq, (0.0, 0.0), 0.3)
             continue
@@ -181,7 +214,7 @@ def main() -> None:
             e = agent.estimate()
             lines = [f"trees mapped {st['trees']}   mode "
                      f"{'-' if explorer is None else explorer.mode}"]
-            if e is not None:
+            if e is not None and not args.no_rows:
                 lines.append(f"estimate: {e.n_rows} rows, {e.length_m:.1f} m x "
                              f"{e.width_m:.1f} m, row spacing {e.row_spacing_m:.2f} m")
             panel = render_map_panel(agent.mapper.grid, agent.mapper.trunks.confirmed(),
@@ -234,7 +267,14 @@ def main() -> None:
         "trees": {name: int(np.sum(cls == i)) for i, name in enumerate(CLASS_NAMES)}
         | {"unmeasured": int(np.sum(cls < 0))},
         "timing_ms": agent.timing_summary(), "gpu": guard.stats.to_dict(),
+        "vo_lost_frames": int(agent.vo.n_lost),
     }
+    if att:
+        a = np.asarray(att, float)
+        result["attitude"] = {"frames": len(a), "trunk_measured_frac": round(a[:, 2].mean(), 3),
+                              "roll_deg": [round(a[:, 0].min(), 1), round(a[:, 0].max(), 1)],
+                              "pitch_deg": [round(a[:, 1].min(), 1), round(a[:, 1].max(), 1)],
+                              "abs_roll_median": round(float(np.median(np.abs(a[:, 0]))), 1)}
     T = np.asarray(traj) if traj else np.zeros((0, 4, 4))
     np.savez_compressed(f"{pre}_trajectory.npz", seq=np.asarray(seqs), T_M_cam=T,
                         trunks=agent.mapper.trunks.confirmed(), tree_classes=cls,

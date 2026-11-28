@@ -27,6 +27,7 @@ class LinkFrame:
     rgb: np.ndarray
     telemetry: dict = field(default_factory=dict)
     received: float = 0.0  # wall time of arrival (ground clock)
+    invalid: np.ndarray | None = None  # pixels with no image content (levelling, overlays)
 
 
 def make_undistorter(K: np.ndarray, dist, width: int, height: int):

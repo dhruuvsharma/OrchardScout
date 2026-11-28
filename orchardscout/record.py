@@ -25,7 +25,7 @@ import numpy as np
 from .scene import SEM_COLORS
 from .voxels import VoxelCloud
 
-TILE = (240, 320)  # (h, w) of one filter tile
+TILE = (240, 320)  # (h, w) of one filter tile (landscape cameras; portrait: (320, 180))
 TILES = ("classes", "vegetation", "normals", "height", "flow", "edges", "parallax",
          "contrast")
 TILE_TITLES = {
@@ -40,8 +40,8 @@ TILE_TITLES = {
 }
 
 
-def _fit(img: np.ndarray) -> np.ndarray:
-    h, w = TILE
+def _fit(img: np.ndarray, tile: tuple[int, int] = TILE) -> np.ndarray:
+    h, w = tile
     interp = cv2.INTER_NEAREST if img.dtype != np.uint8 or img.ndim == 2 else cv2.INTER_AREA
     return cv2.resize(img, (w, h), interpolation=interp)
 
@@ -79,24 +79,29 @@ def label_rgb(labels: np.ndarray, gray: np.ndarray | None = None, alpha: float =
     return (alpha * col + (1 - alpha) * g).astype(np.uint8)
 
 
-def filter_tiles(info, gray: np.ndarray) -> dict[str, np.ndarray]:
-    """The filter images of one frame as RGB tiles (:data:`TILE` size), by name."""
-    blank = np.full((*TILE, 3), 30, np.uint8)
-    t = {"classes": _fit(label_rgb(info.labels, gray)) if info.labels is not None else blank,
-         "vegetation": _fit(_cmap(info.exg, -0.1, 0.6, cv2.COLORMAP_VIRIDIS)),
-         "edges": _fit(_cmap(info.vertical_edges, 0.0, 1.0, cv2.COLORMAP_BONE)),
-         "contrast": _fit(np.repeat(info.gray_eq[..., None], 3, axis=2))}
+def filter_tiles(info, gray: np.ndarray, tile: tuple[int, int] = TILE
+                 ) -> dict[str, np.ndarray]:
+    """The filter images of one frame as RGB tiles (``tile`` = (h, w)), by name."""
+    blank = np.full((*tile, 3), 30, np.uint8)
+
+    def fit(img):
+        return _fit(img, tile)
+
+    t = {"classes": fit(label_rgb(info.labels, gray)) if info.labels is not None else blank,
+         "vegetation": fit(_cmap(info.exg, -0.1, 0.6, cv2.COLORMAP_VIRIDIS)),
+         "edges": fit(_cmap(info.vertical_edges, 0.0, 1.0, cv2.COLORMAP_BONE)),
+         "contrast": fit(np.repeat(info.gray_eq[..., None], 3, axis=2))}
     if info.normals is not None:
         n = info.normals
         img = ((np.nan_to_num(n) * np.array([1, -1, -1]) + 1) * 127.5).astype(np.uint8)
         img[~np.isfinite(n).all(axis=-1)] = 30
-        t["normals"] = _fit(img)
+        t["normals"] = fit(img)
     if info.height is not None:
-        t["height"] = _fit(_cmap(info.height, 0.0, 3.0, cv2.COLORMAP_TURBO))
+        t["height"] = fit(_cmap(info.height, 0.0, 3.0, cv2.COLORMAP_TURBO))
     if info.flow is not None:
-        t["flow"] = _fit(flow_rgb(info.flow))
+        t["flow"] = fit(flow_rgb(info.flow))
     if info.parallax_depth is not None:
-        t["parallax"] = _fit(_cmap(info.parallax_depth, 0.5, 12.0, cv2.COLORMAP_INFERNO))
+        t["parallax"] = fit(_cmap(info.parallax_depth, 0.5, 12.0, cv2.COLORMAP_INFERNO))
     return {k: t.get(k, blank) for k in TILES}
 
 
@@ -106,8 +111,9 @@ def mosaic(tiles: dict[str, np.ndarray], cols: int = 4) -> np.ndarray:
     return np.concatenate(rows, axis=0)
 
 
-def split_mosaic(img: np.ndarray, cols: int = 4) -> dict[str, np.ndarray]:
-    h, w = TILE
+def split_mosaic(img: np.ndarray, cols: int = 4, tile: tuple[int, int] = TILE
+                 ) -> dict[str, np.ndarray]:
+    h, w = tile
     return {k: img[(i // cols) * h:(i // cols + 1) * h, (i % cols) * w:(i % cols + 1) * w]
             for i, k in enumerate(TILES)}
 
@@ -128,15 +134,16 @@ def load_cloud(path: str | Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, fl
 
 class FlightRecorder:
     def __init__(self, out: str | Path, meta: dict, voxel_every: int = 10,
-                 jpeg_quality: int = 90) -> None:
+                 jpeg_quality: int = 90, tile: tuple[int, int] = TILE) -> None:
         self.dir = Path(out)
         for sub in ("cam", "depth", "filters", "map", "vox"):
             (self.dir / sub).mkdir(parents=True, exist_ok=True)
-        meta = dict(meta, tiles=list(TILES), tile_titles=TILE_TITLES, tile_size=list(TILE),
+        meta = dict(meta, tiles=list(TILES), tile_titles=TILE_TITLES, tile_size=list(tile),
                     voxel_every=voxel_every)
         (self.dir / "meta.json").write_text(json.dumps(meta, indent=1))
         self._states = open(self.dir / "states.jsonl", "w")
         self.voxel_every = voxel_every
+        self.tile = tuple(tile)
         self.q = [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality]
 
     def _jpg(self, sub: str, n: int, rgb: np.ndarray) -> None:
@@ -146,10 +153,11 @@ class FlightRecorder:
     def frame(self, n: int, rgb: np.ndarray, depth: np.ndarray, gray: np.ndarray, info,
               map_panel: np.ndarray | None, state: dict) -> None:
         self._jpg("cam", n, rgb)
-        mm = np.clip(np.nan_to_num(depth, nan=0.0) * 1000.0, 0, 65535).astype(np.uint16)
+        mm = np.clip(np.nan_to_num(depth, nan=0.0, posinf=65.535) * 1000.0, 0, 65535
+                     ).astype(np.uint16)
         cv2.imwrite(str(self.dir / "depth" / f"{n:05d}.png"), mm)
         if info is not None:
-            self._jpg("filters", n, mosaic(filter_tiles(info, gray)))
+            self._jpg("filters", n, mosaic(filter_tiles(info, gray, self.tile)))
         if map_panel is not None:
             self._jpg("map", n, map_panel)
         self._states.write(json.dumps(state, separators=(",", ":")) + "\n")

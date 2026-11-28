@@ -73,12 +73,14 @@ class Agent:
         self.labeller = labeller
         self.K = K
 
-    def step(self, rgb: np.ndarray, T_override: np.ndarray | None = None) -> AgentStep:
-        """Process one frame. ``T_override`` replaces the VO pose (diagnostics only)."""
+    def step(self, rgb: np.ndarray, T_override: np.ndarray | None = None,
+             invalid: np.ndarray | None = None) -> AgentStep:
+        """Process one frame. ``T_override`` replaces the VO pose (diagnostics only);
+        ``invalid`` marks pixels with no image content (e.g. outside a levelled frame)."""
         t0 = time.perf_counter()
         raw = self.depth_fn(rgb)
         t1 = time.perf_counter()
-        frame = self.perception.process(rgb, raw)
+        frame = self.perception.process(rgb, raw, invalid)
         res = None
         if self.T_M_cam is None:
             if frame.up_cam is None:

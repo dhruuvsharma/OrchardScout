@@ -63,12 +63,19 @@ class Perception:
                  np.ones_like(u)], axis=-1)
         return self._rays
 
-    def process(self, rgb: np.ndarray, raw_depth: np.ndarray) -> Frame:
+    def process(self, rgb: np.ndarray, raw_depth: np.ndarray,
+                invalid: np.ndarray | None = None) -> Frame:
+        """``invalid``: pixels with no image content (outside a levelled frame, burned-in
+        captions); they get no depth and are used for nothing."""
+        if invalid is not None:
+            raw_depth = np.where(invalid, 0.0, raw_depth)  # the ground fit skips them
         scale = self.ground.update(raw_depth)
         if not np.isfinite(scale):
             scale = 1.0  # no ground seen yet; the caller should wait for a good fit
         depth = (raw_depth * scale).astype(np.float32)
         sky = sky_mask(rgb, horizon_row=self.horizon_row)
+        if invalid is not None:
+            sky &= ~invalid
         fit = self.ground.last_fit
         up = fit.normal.copy() if fit is not None and fit.ok else None
         if self.ground_snap and up is not None:
@@ -80,7 +87,11 @@ class Perception:
                 plane_z < self.snap_max_range) & ~sky
             depth = np.where(on_ground, plane_z, depth).astype(np.float32)
         depth[sky] = np.inf
-        valid = ~sky & ~depth_edge_mask(np.where(sky, 1e3, depth))
+        unknown = sky
+        if invalid is not None:
+            depth[invalid] = np.inf
+            unknown = sky | invalid
+        valid = ~unknown & ~depth_edge_mask(np.where(unknown, 1e3, depth))
         feat = valid.copy()
         if up is not None:
             # "Rising ground": over open, featureless grass the network bends the ground
