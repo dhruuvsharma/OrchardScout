@@ -12,6 +12,8 @@ was computed from.
 Outputs in ``--out`` (prefix ``--tag``): ``*_estimate.json`` (orchard size, tree classes,
 timing, link statistics), ``*_trajectory.npz``, ``*_map.png`` (2-D map), and the 3-D map
 as ``*_3d.html`` (interactive viewer), ``*_voxels.npz``, ``*_cubes.glb`` and ``*_cubes.ply``.
+``--record DIR`` also keeps every panel and number of the flight for the dashboard video
+(:mod:`orchardscout.record`, ``scripts/make_update_video.py``).
 No simulator ground truth is used here.
 """
 
@@ -39,6 +41,7 @@ from orchardscout.export3d import (  # noqa: E402
     save_viewer,
 )
 from orchardscout.filters import FrameAnalyzer  # noqa: E402
+from orchardscout.record import FlightRecorder, frame_state  # noqa: E402
 from orchardscout.thermal import add_thermal_args, guard_from_args  # noqa: E402
 from orchardscout.trees import CLASS_NAMES  # noqa: E402
 from orchardscout.viz import compose_frame, render_map_panel  # noqa: E402
@@ -85,6 +88,9 @@ def main() -> None:
     ap.add_argument("--no-explore", action="store_true", help="map only, never steer")
     ap.add_argument("--max-frames", type=int, default=30000)
     ap.add_argument("--show", action="store_true", help="live window (camera, depth, map)")
+    ap.add_argument("--record", default=None,
+                    help="directory: record every frame's panels and numbers (video)")
+    ap.add_argument("--record-voxels-every", type=int, default=10)
     ap.add_argument("--out", default="runs/net")
     ap.add_argument("--tag", default="ground")
     add_thermal_args(ap)
@@ -109,14 +115,23 @@ def main() -> None:
     last_info: dict = {}
 
     def labeller(frame, pose):
+        t = time.perf_counter()
         info = analyzer(frame.rgb, frame.gray, frame.depth, frame.sky, pose,
                         cam["altitude"])
         last_info["info"] = info
+        last_info["ms"] = 1e3 * (time.perf_counter() - t)
         return info.labels
 
     agent = Agent(K, cam["pitch_deg"], cam["altitude"], depth_fn, cfg,
                   labeller=None if analyzer is None else labeller)
     explorer = None if args.no_explore else Explorer()
+    rec = None
+    if args.record:
+        rec = FlightRecorder(args.record, {
+            "camera": {k: cam[k] for k in ("width", "height", "pitch_deg", "altitude")},
+            "K": K.tolist(), "model": args.model, "link": args.link,
+            "voxel_m": args.voxel, "filters": analyzer is not None},
+            voxel_every=args.record_voxels_every)
 
     traj, seqs, lat = [], [], []
     status, t0, n = "link_closed", time.perf_counter(), 0
@@ -158,6 +173,26 @@ def main() -> None:
                 status = explorer.status
                 break
         lat.append(time.monotonic() - fr.received)
+        if rec is not None:
+            info = last_info.pop("info", None)
+            st = frame_state(n, fr, res, agent, explorer, guard, link, 1e3 * lat[-1], info,
+                             last_info.pop("ms", None))
+            st["cmd"] = [round(float(v[0]), 3), round(float(v[1]), 3), round(float(w), 3)]
+            e = agent.estimate()
+            lines = [f"trees mapped {st['trees']}   mode "
+                     f"{'-' if explorer is None else explorer.mode}"]
+            if e is not None:
+                lines.append(f"estimate: {e.n_rows} rows, {e.length_m:.1f} m x "
+                             f"{e.width_m:.1f} m, row spacing {e.row_spacing_m:.2f} m")
+            panel = render_map_panel(agent.mapper.grid, agent.mapper.trunks.confirmed(),
+                                     np.array([T[:2, 3] for T in traj]), res.T_M_cam,
+                                     None if explorer is None else explorer.plan,
+                                     None if explorer is None else explorer.last_frontiers, e,
+                                     size=(720, 720), text_lines=lines,
+                                     hazards=agent.hazards(), classes=agent.tree_classes())
+            rec.frame(n, fr.rgb, res.frame.depth, res.frame.gray, info, panel, st)
+            if agent.voxmap is not None and n % rec.voxel_every == 0:
+                rec.voxels(n, agent.voxmap.occupied())
         if n % 200 == 0:
             e = agent.estimate()
             print(f"ground: frame {fr.seq} ({n} processed) trees "
@@ -178,6 +213,10 @@ def main() -> None:
                 link.send_command(fr.seq, (0.0, 0.0), 0.0, mode="stop", status=status)
                 break
     wall = time.perf_counter() - t0
+    if rec is not None:
+        if agent.voxmap is not None:
+            rec.voxels(n, agent.voxmap.occupied())
+        rec.close()
     link_stats = getattr(link, "stats", {})
     link.close()
 

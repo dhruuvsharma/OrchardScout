@@ -195,6 +195,130 @@ def render_png(path: str | Path, centres: np.ndarray, colors: np.ndarray, voxel:
     cv2.imwrite(str(path), cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
 
 
+def exposed_faces(centres: np.ndarray, voxel: float) -> np.ndarray:
+    """(N, 6) bool: which faces of each voxel border empty space (face order: +x -x +y -y
+    +z -z)."""
+    idx = np.round(centres / voxel - 0.5).astype(np.int64)
+    if not len(idx):
+        return np.zeros((0, 6), bool)
+    q = idx - idx.min(0) + 1
+    dims = q.max(0) + 2
+    key = (q[:, 0] * dims[1] + q[:, 1]) * dims[2] + q[:, 2]
+    sk = np.sort(key)
+    out = np.zeros((len(q), 6), bool)
+    for j, d in enumerate(_DIRS):
+        nk = ((q[:, 0] + d[0]) * dims[1] + (q[:, 1] + d[1])) * dims[2] + (q[:, 2] + d[2])
+        pos = np.searchsorted(sk, nk)
+        out[:, j] = sk[np.minimum(pos, len(sk) - 1)] != nk
+    return out
+
+
+# corner k of a unit cube is (+-0.5, +-0.5, +-0.5) with bits x = k & 4, y = k & 2, z = k & 1
+_CUBE = np.array([[x, y, z] for x in (-.5, .5) for y in (-.5, .5) for z in (-.5, .5)])
+_FACE_CORNERS = np.array([[4, 5, 7, 6], [0, 2, 3, 1], [2, 6, 7, 3], [0, 1, 5, 4],
+                          [1, 3, 7, 5], [0, 4, 6, 2]])
+_FACE_SHADE = np.array([0.80, 0.62, 0.70, 0.56, 1.0, 0.40])
+
+
+def look_at(eye, target, up=(0.0, 0.0, 1.0)) -> np.ndarray:
+    """Camera rotation (rows: right, down, forward) looking from ``eye`` at ``target``."""
+    f = np.asarray(target, float) - np.asarray(eye, float)
+    f /= np.linalg.norm(f) + 1e-12
+    r = np.cross(f, up)
+    if np.linalg.norm(r) < 1e-6:
+        r = np.cross(f, (0.0, 1.0, 0.0))
+    r /= np.linalg.norm(r)
+    return np.stack([r, np.cross(f, r), f])
+
+
+def render_view(centres: np.ndarray, colors: np.ndarray, voxel: float, eye, target,
+                size: tuple[int, int] = (720, 1280), fov_deg: float = 60.0,
+                exposed: np.ndarray | None = None, background=(17, 21, 26),
+                fog: tuple[float, float] | None = (15.0, 60.0), near: float = 0.4,
+                trajectory: np.ndarray | None = None, marker: np.ndarray | None = None,
+                image: np.ndarray | None = None) -> np.ndarray:
+    """Perspective view of the voxels as shaded cubes (painter's algorithm, far to near).
+
+    ``exposed`` (from :func:`exposed_faces`) skips hidden faces; ``fog`` (near, far, m)
+    fades distant cubes into the background; ``marker`` is a 4x4 pose drawn as a small
+    drone with its heading; ``trajectory`` an (n, 3) path."""
+    import cv2
+
+    h, w = size
+    img = np.empty((h, w, 3), np.uint8) if image is None else image
+    if image is None:
+        img[:] = background
+    R = look_at(eye, target)
+    eye = np.asarray(eye, float)
+    f = 0.5 * h / np.tan(np.deg2rad(fov_deg) / 2)
+    c = np.asarray(centres, float)
+    if exposed is None:
+        exposed = exposed_faces(c, voxel)
+    p = (c - eye) @ R.T  # camera coordinates: x right, y down, z forward
+    z = p[:, 2]
+    lim = (z > near + voxel) & (np.abs(p[:, 0]) < z * (0.5 * w / f) + voxel) & \
+          (np.abs(p[:, 1]) < z * (0.5 * h / f) + voxel) & exposed.any(1)
+    if fog is not None:
+        lim &= z < fog[1] + 5
+    ii = np.nonzero(lim)[0]
+    if len(ii):
+        ii = ii[np.argsort(-z[ii])]
+        # a face is visible if it borders empty space and faces the camera
+        toward = (eye - c[ii]) / voxel  # in voxel units
+        facing = np.column_stack([toward[:, 0] > 0.5, toward[:, 0] < -0.5,
+                                  toward[:, 1] > 0.5, toward[:, 1] < -0.5,
+                                  toward[:, 2] > 0.5, toward[:, 2] < -0.5])
+        vis = exposed[ii] & facing
+        corners = p[ii][:, None, :] + (_CUBE * voxel) @ R.T  # (n, 8, 3)
+        uv = corners[..., :2] / corners[..., 2:3] * f + np.array([w / 2, h / 2])
+        uv = np.round(uv * 16).astype(np.int32)  # 4 fractional bits for cv2's shift
+        col = np.asarray(colors, float)[ii]
+        t = np.zeros((len(ii), 1))
+        if fog is not None:
+            t = np.clip((z[ii] - fog[0]) / max(fog[1] - fog[0], 1e-6), 0.0, 0.92)[:, None]
+        vi, fi = np.nonzero(vis)  # row-major: keeps the far-to-near order
+        fc = col[vi] * _FACE_SHADE[fi][:, None] * (1 - t[vi]) \
+            + np.asarray(background, float) * t[vi]
+        polys = uv[vi[:, None], _FACE_CORNERS[fi]]
+        fcl = np.clip(fc, 0, 255).astype(np.int32).tolist()
+        for poly, cc in zip(polys, fcl, strict=True):
+            cv2.fillConvexPoly(img, poly, cc, cv2.LINE_AA, 4)
+
+    def proj(pts):
+        q = (np.atleast_2d(np.asarray(pts, float)) - eye) @ R.T
+        ok = q[:, 2] > near
+        return q[:, :2] / np.maximum(q[:, 2:3], 1e-6) * f + np.array([w / 2, h / 2]), ok
+
+    if trajectory is not None and len(trajectory) > 1:
+        uvt, ok = proj(trajectory)
+        for a in np.split(np.arange(len(uvt)), np.nonzero(~ok)[0]):
+            a = a[ok[a]]
+            if len(a) > 1:
+                cv2.polylines(img, [np.round(uvt[a]).astype(np.int32)], False, (245, 61, 255),
+                              2, cv2.LINE_AA)
+    if marker is not None:
+        T = np.asarray(marker, float)
+        o = T[:3, 3]
+        fwd = T[:3, 2].copy()
+        fwd[2] = 0.0
+        fwd /= np.linalg.norm(fwd) + 1e-9
+        side = np.array([-fwd[1], fwd[0], 0.0])
+        arms = [o + 0.25 * (fwd + side), o + 0.25 * (fwd - side), o - 0.25 * (fwd + side),
+                o - 0.25 * (fwd - side)]
+        uvm, ok = proj(np.vstack([o, arms, o + 0.9 * fwd]))
+        if ok.all():
+            q = np.round(uvm).astype(np.int32)
+            for a in (1, 2):
+                cv2.line(img, tuple(q[a]), tuple(q[a + 2]), (20, 20, 20), 4, cv2.LINE_AA)
+                cv2.line(img, tuple(q[a]), tuple(q[a + 2]), (255, 150, 30), 2, cv2.LINE_AA)
+            rad = max(3, int(np.linalg.norm(q[1] - q[3]) * 0.18))
+            for a in range(1, 5):
+                cv2.circle(img, tuple(q[a]), rad, (255, 150, 30), 2, cv2.LINE_AA)
+            cv2.arrowedLine(img, tuple(q[0]), tuple(q[5]), (255, 255, 255), 2, cv2.LINE_AA,
+                            tipLength=0.3)
+    return img
+
+
 def _b64(a: np.ndarray) -> str:
     return base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
 

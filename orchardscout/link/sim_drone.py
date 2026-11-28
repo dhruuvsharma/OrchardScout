@@ -168,11 +168,15 @@ class SimDroneServer:
                 if delivered or self._last_packets:
                     # wait for the answer; if none comes within rto, send the frame again
                     # (like a retransmission timer: the drone cannot know what was lost)
-                    t_wait = t_sent = time.monotonic()
+                    t_wait = t_sent = tick = time.monotonic()
                     tries = 0
                     while self.ack_frame < k:
                         self._poll(0.02)
                         now = time.monotonic()
+                        if now - tick > 5.0:  # this process was suspended (GPU watchdog):
+                            t_wait += now - tick  # time frozen is not time waited
+                            t_sent = now
+                        tick = now
                         if now - t_sent > c.rto_s and tries < c.max_resends:
                             for d in self._last_packets:
                                 self.sender.send(d, self.ground)
@@ -212,7 +216,12 @@ class SimDroneServer:
         self.log["steps"].append({"frame": k, "t": round(s.t, 3),
                                   "pos": [round(float(v), 4) for v in s.state.pos],
                                   "yaw": round(float(s.state.yaw), 5),
-                                  "T_world_cam": np.round(T, 5).tolist()})
+                                  "T_world_cam": np.round(T, 5).tolist(),
+                                  # running totals, for the dashboard video
+                                  "resends": self.log.get("resends", 0),
+                                  "lost_link": self.log["frames_lost_link"],
+                                  "dropped": self.sender.stats["dropped"],
+                                  "contacts": len(s.collisions)})
 
     def _finish(self) -> dict:
         s = self.sim

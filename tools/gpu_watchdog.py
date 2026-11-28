@@ -143,6 +143,14 @@ def main() -> None:
                 paused = [p for p in pids if suspend(p)]
                 print(f"{time.strftime('%H:%M:%S')} GPU {temp:.0f} C: suspended "
                       f"{len(paused)} runs", flush=True)
+            elif paused and temp > args.resume_at:
+                # a run started during the pause would otherwise heat the GPU unchecked
+                # (and keep the others frozen for minutes)
+                new = [p for p in pids if p not in paused and suspend(p)]
+                if new:
+                    paused += new
+                    print(f"{time.strftime('%H:%M:%S')} GPU {temp:.0f} C: suspended "
+                          f"{len(new)} new runs", flush=True)
             elif paused and temp <= args.resume_at:
                 for p in paused:
                     resume(p)
