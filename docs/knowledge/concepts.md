@@ -228,9 +228,11 @@ labels give the voxels their class. Measured in [[filter-evaluation]].
 
 [[transport]], [[sim_drone]], [[ground]], [[tello]]: the drone streams its camera and telemetry over UDP to a ground station that runs
 every model and sends body-frame velocity commands back ([[offboard-compute-over-a-udp-link]]).
-Video: H.264 (x264 ultrafast, zerolatency, no B-frames, key frame every 10 frames, 2.5
-Mbit/s; PyAV) or JPEG, split into 1400-byte datagrams with a 24-byte header (frame number,
-capture time, fragment); a frame with a lost fragment is dropped. Telemetry (rangefinder
+Video: H.264 (x264 ultrafast, zerolatency, no B-frames, key frame every 10 frames, 1.2
+Mbit/s since 691f7b7, 2.5 before; PyAV) or JPEG, split into 1400-byte datagrams with a 24-byte
+header (frame number, capture time, fragment); a frame with a lost fragment is dropped, and
+in lockstep the drone resends a frame left unanswered for 1 s (up to 5 times) and sends a key
+frame when the ground asks for one. Telemetry (rangefinder
 height, IMU attitude, battery) and commands are JSON datagrams; each command carries the
 frame it was computed from. Emulated Wi-Fi on the sending side: 30 +- 10 ms, 1 % loss in
 bursts, 8 Mbit/s (`--wifi`). Modes: lockstep (the simulation waits for each command: any
@@ -239,4 +241,17 @@ model size, as `run_explore`) and realtime (wall clock, optional slow-down; hove
 ([[script:sim_drone]]), a Tello over its SDK (written to the documentation, untested), a
 video file. [[script:ground_station]] runs depth, odometry, the 2-D maps, the voxel map,
 the filters and the explorer; [[script:run_networked]] launches both and scores the flight.
+
+## Flight recorder and dashboard video
+
+[[record]], [[script:make_update_video]]: `ground_station.py --record DIR` writes, for every
+processed frame, the received image, the metric depth (uint16 mm), a mosaic of eight filter
+images (classes, ExG, normals, height above ground, optical flow, vertical edges, parallax
+depth, CLAHE), the 2-D map panel and one JSON line of numbers (pose, depth scale, features,
+per-module times, link counters, estimate, tree classes, GPU temperature), plus a 3-D map
+snapshot every 10 frames. Nothing feeds back into the flight. The video script composes a
+1920x1080 dashboard from it offline (so the layout can change without flying again), adds
+the drone log's running link totals and, marked as truth, the position error and the true
+orchard size, and renders the 3-D view with `export3d.render_view` (perspective, painter's
+algorithm over exposed cube faces, fog; ~0.1 s per view on the CPU).
 

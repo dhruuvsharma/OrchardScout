@@ -285,8 +285,18 @@ medium 8 and up, large 4 and up. Update this list after every round. See
   36550 datagrams dropped), 56 key-frame requests (mostly after the camera's own dropped
   frames, which leave a gap in the numbering), command latency median 422 ms (p95 6.4 s:
   resend waits; lockstep, so not flown).
-- Still running at the end of the session (thermal-limited: the GPU held at 65-68 C, 1-3 s
-  per frame with two runs): small #0 over the link with DA2 Large (at frame 2850: 7 rows
-  estimated for 6), small #2 in process (at step 2400: 6 rows), then medium #0 over Wi-Fi
-  and small #2 with DA2 Large.
+- In process, same code, for comparison: small #0 explored, rows 6/6, length +27.7 %, width
+  +5.3 %, drift 2.9 %; small #2 explored, rows 6/6, length +7.3 %, width +2.7 %, 287 m,
+  drift 2.1 %, one 0.1 s trunk contact.
+- Small #0 over the link with DA2 Large (depth 0.12 s per frame): failed. Status
+  "unreachable", rows 8/6, length +61 %, width +52 %, pose error median 7.6 m, 20 contact
+  events (3.5 s; a shed wall at t = 14-19 s, trunks). 3-D map F 0.71 at 0.2 m, but in a
+  drifted frame. The larger depth model gave the best fixed-route 3-D map
+  ([[3-d-map-evaluation]]) and the worst flight; one flight, cause not analysed yet.
+- Medium #0 over Wi-Fi: failed after 86 frames ("ground_timeout"), a harness failure, not
+  the link: [[lockstep-timeout-during-thermal-suspension]]. Not re-run yet.
+- Small #2 with DA2 Large: stopped by hand at frame ~600 to free the GPU for the video
+  recording; not scored.
+- GPU: the watchdog (pause at 65 C) let the reading overshoot to 71 C twice (17:07, 20:0x)
+  with two runs; later runs use pause at 62 C, resume at 56 C.
 

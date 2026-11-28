@@ -38,10 +38,11 @@ coloured by height), image filters and a drone <-> ground-station UDP video link
 .venv\Scripts\python scripts\summarize.py runs\explore --out runs\explore\summary
 .venv\Scripts\python scripts\eval_vo.py --size medium --seed 2 --alleys 3
 .venv\Scripts\python scripts\run_networked.py --world farm --size small --seed 0 --out runs\net  # drone + ground station over UDP
+.venv\Scripts\python scripts\make_update_video.py --record runs\video\rec --flight runs\video\net_farm_small2_lockstep_wifi  # dashboard video (record: run_networked.py ... -- --record DIR)
 .venv\Scripts\python scripts\eval_3d.py --size small --seed 2 --alleys 2      # 3-D voxel map vs truth (farm world)
 .venv\Scripts\python scripts\eval_filters.py --size small --seed 2           # image filters vs truth
 .venv\Scripts\python tools\fetch_model.py depth-anything/DA3METRIC-LARGE      # resumable model download (D:\Cache\models)
-.venv\Scripts\python -m pytest -q                                           # 94 tests, ~40 s
+.venv\Scripts\python -m pytest -q                                           # 99 tests, ~40 s
 .venv\Scripts\ruff check .
 .venv\Scripts\python tools\kb.py build --check                              # knowledge graph
 ```

@@ -225,3 +225,16 @@ Not seen yet; risks for [[real-video-test]]:
 - Status: open. Possible fix: average the rangefinder against the fitted plane over many
   frames instead of trusting the nominal height frame by frame.
 
+
+## Lockstep timeout during thermal suspension
+
+- Seen in: [[networked-flights-v2]], medium #0 over Wi-Fi: "ground_timeout" after 86 frames.
+- What happened: the GPU watchdog suspended both processes of the flight at 66 C. A run
+  that started during the pause was not suspended (the watchdog only suspended the runs it
+  found at the moment of crossing), kept the GPU at 61-67 C, so the resume point (58 C) was
+  not reached for 7 minutes. On resume the drone counted those minutes as time waited for
+  one command (limit 300 s) and stopped the flight.
+- Cause: a harness bug, not the link: suspension time counted as waiting, and new runs
+  escaped the pause.
+- Status: fixed in fd058b7: the drone ignores time it was frozen (a gap of more than 5 s in
+  its wait loop), and the watchdog also suspends runs that appear during a pause.

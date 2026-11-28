@@ -15,9 +15,11 @@ notes. Update it whenever the plan changes (skill `kb-update`).
   "3-D map, image filters and the drone link". Results: [[3-d-map-evaluation]] (F at 0.2 m:
   perfect 0.86, DA2 Small 0.76, DA2 Large 0.81), [[filter-evaluation]],
   [[networked-flights-v1]], [[networked-flights-v2]], [[farm-world-trunks-and-odometry]].
-- Left running 2026-11-27 evening: `runs/net_v2/batch4.sh` (DA2 Large flights small #0 and
-  #2, medium #0 over Wi-Fi, small #2 in process). Score with `summarize_net.py runs/net_v2`
-  and add to the README table and [[networked-flights-v2]].
+- `main` = `world3d` (pushed 2026-11-27, fd058b7 and later). Update video:
+  `docs/media/orchardscout_update.mp4` ([[flight-recorder-and-dashboard-video]]).
+- To re-run: medium #0 over Wi-Fi (stopped by a harness bug, fixed:
+  [[lockstep-timeout-during-thermal-suspension]]) and small #2 with DA2 Large (stopped by
+  hand). DA2 Large small #0 flight failed (pose error 7.6 m): cause open.
 
 ## Open problems (in order)
 
@@ -37,9 +39,10 @@ notes. Update it whenever the plan changes (skill `kb-update`).
 ## GPU rules on this PC
 
 - At most two camera runs at once (a networked flight counts as one). Keep
-  `tools/gpu_watchdog.py --match scripts --pause-at 65 --resume-at 58` running during
+  `tools/gpu_watchdog.py --match scripts --pause-at 62 --resume-at 56` running during
   batches; stop it only via the stop file (`runs/gpu_watchdog.stop`). Not with real-time
-  runs (a suspended drone looks like a lost link).
+  runs (a suspended drone looks like a lost link). At 65 C the reading overshot to 71 C
+  twice; the user's limit is 70 C.
 
 ## Real video test
 

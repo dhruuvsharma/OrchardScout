@@ -167,7 +167,7 @@
    "line": 227,
    "anchor": "drone-link",
    "summary": "[[transport]], [[sim_drone]], [[ground]], [[tello]]: the drone streams its camera and telemetry over UDP to a ground station that runs every model and sends body-frame velocity commands back ([[offbo…",
-   "text": "[[transport]], [[sim_drone]], [[ground]], [[tello]]: the drone streams its camera and telemetry over UDP to a ground station that runs\nevery model and sends body-frame velocity commands back ([[offboard-compute-over-a-udp-link]]).\nVideo: H.264 (x264 ultrafast, zerolatency, no B-frames, key frame every 10 frames, 2.5\nMbit/s; PyAV) or JPEG, split into 1400-byte datagrams with a 24-byte header (frame number,\ncapture time, fragment); a frame with a lost fragment is dropped. Telemetry (rangefinder\nheight, IMU attitude, battery) and commands are JSON datagrams; each command carries the\nframe it was computed from. Emulated Wi-Fi on the sending side: 30 +- 10 ms, 1 % loss in\nbursts, 8 Mbit/s (`--wifi`). Modes: lockstep (the simulation waits for each command: any\nmodel size, as `run_explore`) and realtime (wall clock, optional slow-down; hover after\n0.5 s without a command, stop after 10 s of silence). Sources: the simulated drone\n([[script:sim_drone]]), a Tello over its SDK (written to the documentation, untested), a\nvideo file. [[script:ground_station]] runs depth, odometry, the 2-D maps, the voxel map,\nthe filters and the explorer; [[script:run_networked]] launches both and scores the flight."
+   "text": "[[transport]], [[sim_drone]], [[ground]], [[tello]]: the drone streams its camera and telemetry over UDP to a ground station that runs\nevery model and sends body-frame velocity commands back ([[offboard-compute-over-a-udp-link]]).\nVideo: H.264 (x264 ultrafast, zerolatency, no B-frames, key frame every 10 frames, 1.2\nMbit/s since 691f7b7, 2.5 before; PyAV) or JPEG, split into 1400-byte datagrams with a 24-byte\nheader (frame number, capture time, fragment); a frame with a lost fragment is dropped, and\nin lockstep the drone resends a frame left unanswered for 1 s (up to 5 times) and sends a key\nframe when the ground asks for one. Telemetry (rangefinder\nheight, IMU attitude, battery) and commands are JSON datagrams; each command carries the\nframe it was computed from. Emulated Wi-Fi on the sending side: 30 +- 10 ms, 1 % loss in\nbursts, 8 Mbit/s (`--wifi`). Modes: lockstep (the simulation waits for each command: any\nmodel size, as `run_explore`) and realtime (wall clock, optional slow-down; hover after\n0.5 s without a command, stop after 10 s of silence). Sources: the simulated drone\n([[script:sim_drone]]), a Tello over its SDK (written to the documentation, untested), a\nvideo file. [[script:ground_station]] runs depth, odometry, the 2-D maps, the voxel map,\nthe filters and the explorer; [[script:run_networked]] launches both and scores the flight."
   },
   {
    "id": "early-stop-when-trunks-are-out-of-range",
@@ -250,6 +250,9 @@
     "save_ply_mesh()",
     "save_glb()",
     "render_png()",
+    "exposed_faces()",
+    "look_at()",
+    "render_view()",
     "viewer_payload()",
     "save_viewer()"
    ]
@@ -347,6 +350,16 @@
    "text": "- Frozen code on all 21 orchards (11 development, 10 held out), camera only: rows exact 15 of\n  21 (held out 7 of 10), never off by more than 3; median error 2.6 % length, 6.6 % width;\n  99-100 % coverage; 10.5 km flown; one run touched a tree (10 s). Perfect depth + pose: 21 of\n  21 exact.\n- Write-up: `docs/OrchardScout_writeup.pdf`; video `docs/media/orchardscout_demo.mp4`\n  ([[script:make_video]], [[script:build_writeup]])."
   },
   {
+   "id": "flight-recorder-and-dashboard-video",
+   "kind": "concept",
+   "title": "Flight recorder and dashboard video",
+   "file": "docs/knowledge/concepts.md",
+   "line": 245,
+   "anchor": "flight-recorder-and-dashboard-video",
+   "summary": "[[record]], [[script:make_update_video]]: `ground_station.py --record DIR` writes, for every processed frame, the received image, the metric depth (uint16 mm), a mosaic of eight filter images (classe…",
+   "text": "[[record]], [[script:make_update_video]]: `ground_station.py --record DIR` writes, for every\nprocessed frame, the received image, the metric depth (uint16 mm), a mosaic of eight filter\nimages (classes, ExG, normals, height above ground, optical flow, vertical edges, parallax\ndepth, CLAHE), the 2-D map panel and one JSON line of numbers (pose, depth scale, features,\nper-module times, link counters, estimate, tree classes, GPU temperature), plus a 3-D map\nsnapshot every 10 frames. Nothing feeds back into the flight. The video script composes a\n1920x1080 dashboard from it offline (so the layout can change without flying again), adds\nthe drone log's running link totals and, marked as truth, the position error and the true\norchard size, and renders the 3-D view with `export3d.render_view` (perspective, painter's\nalgorithm over exposed cube faces, fog; ~0.1 s per view on the CPU)."
+  },
+  {
    "id": "fp16-depth-on-the-rtx-2060-super",
    "kind": "decision",
    "title": "fp16 depth on the RTX 2060 SUPER",
@@ -424,10 +437,10 @@
    "kind": "status",
    "title": "GPU rules on this PC",
    "file": "docs/knowledge/STATUS.md",
-   "line": 37,
+   "line": 39,
    "anchor": "gpu-rules-on-this-pc",
-   "summary": "At most two camera runs at once (a networked flight counts as one). Keep `tools/gpu_watchdog.py --match scripts --pause-at 65 --resume-at 58` running during batches; stop it only via the stop file (`…",
-   "text": "- At most two camera runs at once (a networked flight counts as one). Keep\n  `tools/gpu_watchdog.py --match scripts --pause-at 65 --resume-at 58` running during\n  batches; stop it only via the stop file (`runs/gpu_watchdog.stop`). Not with real-time\n  runs (a suspended drone looks like a lost link)."
+   "summary": "At most two camera runs at once (a networked flight counts as one). Keep `tools/gpu_watchdog.py --match scripts --pause-at 62 --resume-at 56` running during batches; stop it only via the stop file (`…",
+   "text": "- At most two camera runs at once (a networked flight counts as one). Keep\n  `tools/gpu_watchdog.py --match scripts --pause-at 62 --resume-at 56` running during\n  batches; stop it only via the stop file (`runs/gpu_watchdog.stop`). Not with real-time\n  runs (a suspended drone looks like a lost link). At 65 C the reading overshot to 71 C\n  twice; the user's limit is 70 C."
   },
   {
    "id": "gpu-thermal-guard",
@@ -468,7 +481,7 @@
    "kind": "status",
    "title": "Hardware plan",
    "file": "docs/knowledge/STATUS.md",
-   "line": 52,
+   "line": 55,
    "anchor": "hardware-plan",
    "summary": "A drone under 250 g first (Tello-type, or Crazyflie 2.1 + AI-deck); in Japan 100 g and up must be registered (a Tello is 80 g). `orchardscout/link/tello.py` is written to the SDK docs, untested; meas…",
    "text": "- A drone under 250 g first (Tello-type, or Crazyflie 2.1 + AI-deck); in Japan 100 g and up\n  must be registered (a Tello is 80 g). `orchardscout/link/tello.py` is written to the SDK\n  docs, untested; measure stick-to-velocity gains and latency first."
@@ -637,6 +650,16 @@
    "text": "- Seen in: [[networked-flights-v1]], both Wi-Fi flights: \"no_video\" after 2 frames.\n- Cause: the first H.264 frame (the key frame) was lost; every later frame referenced it\n  and could not be decoded, so the ground station never answered, and the drone in\n  lockstep waited for an answer. Also: at 2.5 Mbit/s a frame is ~20 datagrams, so 1 %\n  datagram loss loses ~20 % of frames.\n- Status: fixed (691f7b7): the drone re-sends an unanswered frame after 1 s (up to 5 times),\n  the receiver ignores duplicates, the ground station answers unusable frames with \"hold\"\n  and asks for a key frame after a gap (the drone forces the next frame to an IDR frame),\n  and the bit rate is 1.2 Mbit/s. Loopback test with 15 % datagram loss."
   },
   {
+   "id": "lockstep-timeout-during-thermal-suspension",
+   "kind": "failure",
+   "title": "Lockstep timeout during thermal suspension",
+   "file": "docs/knowledge/failures.md",
+   "line": 229,
+   "anchor": "lockstep-timeout-during-thermal-suspension",
+   "summary": "Seen in: [[networked-flights-v2]], medium #0 over Wi-Fi: \"ground_timeout\" after 86 frames.",
+   "text": "- Seen in: [[networked-flights-v2]], medium #0 over Wi-Fi: \"ground_timeout\" after 86 frames.\n- What happened: the GPU watchdog suspended both processes of the flight at 66 C. A run\n  that started during the pause was not suspended (the watchdog only suspended the runs it\n  found at the moment of crossing), kept the GPU at 61-67 C, so the resume point (58 C) was\n  not reached for 7 minutes. On resume the drone counted those minutes as time waited for\n  one command (limit 300 s) and stopped the flight.\n- Cause: a harness bug, not the link: suspension time counted as waiting, and new runs\n  escaped the pause.\n- Status: fixed in fd058b7: the drone ignores time it was frozen (a gap of more than 5 s in\n  its wait loop), and the watchdog also suspends runs that appear during a pause."
+  },
+  {
    "id": "low-branch-contacts",
    "kind": "failure",
    "title": "Low branch contacts",
@@ -743,14 +766,14 @@
    "line": 279,
    "anchor": "networked-flights-v2",
    "summary": "Date: 2026-11-27. Commit 691f7b7 (link fixes; `runs/net_v2`, batch4.sh), DA2 Small.",
-   "text": "- Date: 2026-11-27. Commit 691f7b7 (link fixes; `runs/net_v2`, batch4.sh), DA2 Small.\n- Emulated Wi-Fi, small #1 (leader, summer): explored, rows 6/5, length +20.6 %, width\n  +2.6 %, 138 m, no contact, 3-D map 0.65 / 0.64 / 0.65, pose error median 2.2 m. Link: 239\n  of 2289 frames lost at least one datagram, all resent and decoded (689 resends, 536 of\n  36550 datagrams dropped), 56 key-frame requests (mostly after the camera's own dropped\n  frames, which leave a gap in the numbering), command latency median 422 ms (p95 6.4 s:\n  resend waits; lockstep, so not flown).\n- Still running at the end of the session (thermal-limited: the GPU held at 65-68 C, 1-3 s\n  per frame with two runs): small #0 over the link with DA2 Large (at frame 2850: 7 rows\n  estimated for 6), small #2 in process (at step 2400: 6 rows), then medium #0 over Wi-Fi\n  and small #2 with DA2 Large."
+   "text": "- Date: 2026-11-27. Commit 691f7b7 (link fixes; `runs/net_v2`, batch4.sh), DA2 Small.\n- Emulated Wi-Fi, small #1 (leader, summer): explored, rows 6/5, length +20.6 %, width\n  +2.6 %, 138 m, no contact, 3-D map 0.65 / 0.64 / 0.65, pose error median 2.2 m. Link: 239\n  of 2289 frames lost at least one datagram, all resent and decoded (689 resends, 536 of\n  36550 datagrams dropped), 56 key-frame requests (mostly after the camera's own dropped\n  frames, which leave a gap in the numbering), command latency median 422 ms (p95 6.4 s:\n  resend waits; lockstep, so not flown).\n- In process, same code, for comparison: small #0 explored, rows 6/6, length +27.7 %, width\n  +5.3 %, drift 2.9 %; small #2 explored, rows 6/6, length +7.3 %, width +2.7 %, 287 m,\n  drift 2.1 %, one 0.1 s trunk contact.\n- Small #0 over the link with DA2 Large (depth 0.12 s per frame): failed. Status\n  \"unreachable\", rows 8/6, length +61 %, width +52 %, pose error median 7.6 m, 20 contact\n  events (3.5 s; a shed wall at t = 14-19 s, trunks). 3-D map F 0.71 at 0.2 m, but in a\n  drifted frame. The larger depth model gave the best fixed-route 3-D map\n  ([[3-d-map-evaluation]]) and the worst flight; one flight, cause not analysed yet.\n- Medium #0 over Wi-Fi: failed after 86 frames (\"ground_timeout\"), a harness failure, not\n  the link: [[lockstep-timeout-during-thermal-suspension]]. Not re-run yet.\n- Small #2 with DA2 Large: stopped by hand at frame ~600 to free the GPU for the video\n  recording; not scored.\n- GPU: the watchdog (pause at 65 C) let the reading overshoot to 71 C twice (17:07, 20:0x)\n  with two runs; later runs use pause at 62 C, resume at 56 C."
   },
   {
    "id": "next-steps",
    "kind": "status",
    "title": "Next steps",
    "file": "docs/knowledge/STATUS.md",
-   "line": 32,
+   "line": 34,
    "anchor": "next-steps",
    "summary": "Real phone video through `ground_station.py --link video --calib` ([[real-video-test]]), then a Tello ([[hardware-plan]]); loop closure against [[edge-drift-on-long-flights]].",
    "text": "- Real phone video through `ground_station.py --link video --calib` ([[real-video-test]]),\n  then a Tello ([[hardware-plan]]); loop closure against [[edge-drift-on-long-flights]]."
@@ -773,7 +796,7 @@
    "line": 6,
    "anchor": "now",
    "summary": "Commit 4848b17 is the frozen reference code for the classic-world README results ([[final-totals]], [[frozen-code-is-the-reported-reference]]). `main` (pushed) = explorer-v2 + realism work ([[realist…",
-   "text": "- Commit 4848b17 is the frozen reference code for the classic-world README results\n  ([[final-totals]], [[frozen-code-is-the-reported-reference]]). `main` (pushed) =\n  explorer-v2 + realism work ([[realistic-world]], [[hazard-grid]], [[bump-detection]],\n  [[gpu-thermal-guard]]).\n- Branch `world3d` (not pushed): [[farm-world]], [[voxel-map]] (3-D world of cubes,\n  viewer / GLB / PLY), [[image-filters]], [[drone-link]] (sim drone and ground station over\n  UDP, H.264, Wi-Fi emulation, Tello and video sources, calibration). README section\n  \"3-D map, image filters and the drone link\". Results: [[3-d-map-evaluation]] (F at 0.2 m:\n  perfect 0.86, DA2 Small 0.76, DA2 Large 0.81), [[filter-evaluation]],\n  [[networked-flights-v1]], [[networked-flights-v2]], [[farm-world-trunks-and-odometry]].\n- Left running 2026-11-27 evening: `runs/net_v2/batch4.sh` (DA2 Large flights small #0 and\n  #2, medium #0 over Wi-Fi, small #2 in process). Score with `summarize_net.py runs/net_v2`\n  and add to the README table and [[networked-flights-v2]]."
+   "text": "- Commit 4848b17 is the frozen reference code for the classic-world README results\n  ([[final-totals]], [[frozen-code-is-the-reported-reference]]). `main` (pushed) =\n  explorer-v2 + realism work ([[realistic-world]], [[hazard-grid]], [[bump-detection]],\n  [[gpu-thermal-guard]]).\n- Branch `world3d` (not pushed): [[farm-world]], [[voxel-map]] (3-D world of cubes,\n  viewer / GLB / PLY), [[image-filters]], [[drone-link]] (sim drone and ground station over\n  UDP, H.264, Wi-Fi emulation, Tello and video sources, calibration). README section\n  \"3-D map, image filters and the drone link\". Results: [[3-d-map-evaluation]] (F at 0.2 m:\n  perfect 0.86, DA2 Small 0.76, DA2 Large 0.81), [[filter-evaluation]],\n  [[networked-flights-v1]], [[networked-flights-v2]], [[farm-world-trunks-and-odometry]].\n- `main` = `world3d` (pushed 2026-11-27, fd058b7 and later). Update video:\n  `docs/media/orchardscout_update.mp4` ([[flight-recorder-and-dashboard-video]]).\n- To re-run: medium #0 over Wi-Fi (stopped by a harness bug, fixed:\n  [[lockstep-timeout-during-thermal-suspension]]) and small #2 with DA2 Large (stopped by\n  hand). DA2 Large small #0 flight failed (pose error 7.6 m): cause open."
   },
   {
    "id": "obstacles-only-from-trunk-clusters",
@@ -820,7 +843,7 @@
    "kind": "status",
    "title": "Open problems (in order)",
    "file": "docs/knowledge/STATUS.md",
-   "line": 22,
+   "line": 24,
    "anchor": "open-problems-in-order",
    "summary": "Farm world: odometry drift (~3 % of distance) and trellis posts mapped as trees make row lengths 16-28 % long ([[posts-mapped-as-trees]], [[ruts-bias-the-ground-plane-scale]]).",
    "text": "1. Farm world: odometry drift (~3 % of distance) and trellis posts mapped as trees make row\n   lengths 16-28 % long ([[posts-mapped-as-trees]], [[ruts-bias-the-ground-plane-scale]]).\n2. Wires (trellis, fences) are invisible ([[wires-are-invisible-to-the-camera]]); obstacles\n   from monocular depth in general ([[low-branch-contacts]]).\n3. Real time: ~0.2 s per frame on this PC; DA2 Large (best 3-D map) 0.12 s for depth alone.\n4. Labels: trunk 0.45, branch 0.17 IoU from rules; a learned segmentation (e.g. distilled\n   from SAM 3 on real footage) is the next step."
@@ -907,7 +930,7 @@
    "kind": "status",
    "title": "Real video test",
    "file": "docs/knowledge/STATUS.md",
-   "line": 44,
+   "line": 47,
    "anchor": "real-video-test",
    "summary": "Phone 1x lens, landscape 1080p30, stabilisation off, focus/exposure locked, about 1 m high, tilted so the bottom tenth is ground; walk an alley and return to a marked start (loop gap = drift); pace a…",
    "text": "- Phone 1x lens, landscape 1080p30, stabilisation off, focus/exposure locked, about 1 m high,\n  tilted so the bottom tenth is ground; walk an alley and return to a marked start (loop gap\n  = drift); pace a few tree spacings; film a checkerboard ~20 s for calibration\n  (`calibrate_camera.py`), then `ground_station.py --link video --video ... --calib ...\n  --no-explore`. Risks: [[expected-on-real-footage]]."
@@ -971,6 +994,25 @@
    "anchor": "realistic-world-smoke-run",
    "summary": "Date: 2026-11-26. Commit: 60ba0d4 minus the perfect-pose height fix. Realistic small #0, alley start, perfect depth and pose, wind 2.3 m/s, terrain relief 1.5 m.",
    "text": "- Date: 2026-11-26. Commit: 60ba0d4 minus the perfect-pose height fix. Realistic small #0,\n  alley start, perfect depth and pose, wind 2.3 m/s, terrain relief 1.5 m.\n- Explored, 6 / 6 rows, length +0.04 %, width -0.8 %, 0 contacts, 100 % coverage, 133 m.\n  Tree classes: 51 of 95 trees classified, all 51 correct; 39 mapped trees unclassified.\n  Hazards: 91 % of the obstacles passed within 3 m detected, but only 18 % of hazard cells\n  on obstacles ([[perfect-pose-on-uneven-ground]], fixed).\n- Timing: mapping 86 ms per frame, 80 ms of it the hazard grid; rewritten with a local\n  window: 36 ms."
+  },
+  {
+   "id": "record",
+   "kind": "module",
+   "title": "record.py",
+   "file": "orchardscout/record.py",
+   "line": 1,
+   "summary": "Flight recorder for the ground station: every panel and number of a flight, frame by frame, so a dashboard video can be composed afterwards (``scripts/make_update_video.py``).",
+   "api": [
+    "flow_rgb()",
+    "label_rgb()",
+    "filter_tiles()",
+    "mosaic()",
+    "split_mosaic()",
+    "save_cloud()",
+    "load_cloud()",
+    "FlightRecorder",
+    "frame_state()"
+   ]
   },
   {
    "id": "renderer-freed-on-the-wrong-thread",
@@ -1190,6 +1232,26 @@
    "line": 1,
    "summary": "Build a shareable page of a 3-D map: the cube world plus the flight's facts.",
    "api": []
+  },
+  {
+   "id": "script:make_update_video",
+   "kind": "script",
+   "title": "make_update_video.py",
+   "file": "scripts/make_update_video.py",
+   "line": 1,
+   "summary": "Compose the update video (1920x1080): the new farm world, the drone <-> ground-station link, the image filters, the live 3-D world, every number of one recorded flight, and the development results.",
+   "api": [
+    "font()",
+    "Text",
+    "paste()",
+    "fade()",
+    "card()",
+    "table()",
+    "system_card()",
+    "world_tour()",
+    "Dashboard",
+    "Orbit"
+   ]
   },
   {
    "id": "script:make_video",
@@ -1603,6 +1665,19 @@
     "test_command_latency_delays_the_first_command()",
     "test_camera_effects()",
     "test_realistic_layout_json_roundtrip()"
+   ]
+  },
+  {
+   "id": "test:test_record",
+   "kind": "test",
+   "title": "test_record.py",
+   "file": "tests/test_record.py",
+   "line": 1,
+   "summary": "Flight recorder (dashboard video data) and the perspective cube view.",
+   "api": [
+    "test_filter_tiles_mosaic_roundtrip()",
+    "test_recorder_writes_frames_and_voxels()",
+    "test_exposed_faces_and_view()"
    ]
   },
   {
@@ -2307,6 +2382,16 @@
    "kind": "link"
   },
   {
+   "src": "flight-recorder-and-dashboard-video",
+   "dst": "record",
+   "kind": "link"
+  },
+  {
+   "src": "flight-recorder-and-dashboard-video",
+   "dst": "script:make_update_video",
+   "kind": "link"
+  },
+  {
    "src": "fp16-depth-on-the-rtx-2060-super",
    "dst": "gpu-thermal-guard",
    "kind": "link"
@@ -2522,6 +2607,11 @@
    "kind": "link"
   },
   {
+   "src": "lockstep-timeout-during-thermal-suspension",
+   "dst": "networked-flights-v2",
+   "kind": "link"
+  },
+  {
    "src": "low-branch-contacts",
    "dst": "branch-approach-test",
    "kind": "link"
@@ -2592,6 +2682,16 @@
    "kind": "link"
   },
   {
+   "src": "networked-flights-v2",
+   "dst": "3-d-map-evaluation",
+   "kind": "link"
+  },
+  {
+   "src": "networked-flights-v2",
+   "dst": "lockstep-timeout-during-thermal-suspension",
+   "kind": "link"
+  },
+  {
    "src": "next-steps",
    "dst": "edge-drift-on-long-flights",
    "kind": "link"
@@ -2648,6 +2748,11 @@
   },
   {
    "src": "now",
+   "dst": "flight-recorder-and-dashboard-video",
+   "kind": "link"
+  },
+  {
+   "src": "now",
    "dst": "frozen-code-is-the-reported-reference",
    "kind": "link"
   },
@@ -2664,6 +2769,11 @@
   {
    "src": "now",
    "dst": "image-filters",
+   "kind": "link"
+  },
+  {
+   "src": "now",
+   "dst": "lockstep-timeout-during-thermal-suspension",
    "kind": "link"
   },
   {
@@ -2855,6 +2965,16 @@
    "src": "realistic-world-smoke-run",
    "dst": "perfect-pose-on-uneven-ground",
    "kind": "link"
+  },
+  {
+   "src": "record",
+   "dst": "scene",
+   "kind": "imports"
+  },
+  {
+   "src": "record",
+   "dst": "voxels",
+   "kind": "imports"
   },
   {
    "src": "rising-ground",
@@ -3243,6 +3363,11 @@
   },
   {
    "src": "script:ground_station",
+   "dst": "record",
+   "kind": "imports"
+  },
+  {
+   "src": "script:ground_station",
    "dst": "tello",
    "kind": "imports"
   },
@@ -3279,6 +3404,36 @@
   {
    "src": "script:make_map_page",
    "dst": "voxels",
+   "kind": "imports"
+  },
+  {
+   "src": "script:make_update_video",
+   "dst": "export3d",
+   "kind": "imports"
+  },
+  {
+   "src": "script:make_update_video",
+   "dst": "metrics",
+   "kind": "imports"
+  },
+  {
+   "src": "script:make_update_video",
+   "dst": "record",
+   "kind": "imports"
+  },
+  {
+   "src": "script:make_update_video",
+   "dst": "scene",
+   "kind": "imports"
+  },
+  {
+   "src": "script:make_update_video",
+   "dst": "sim",
+   "kind": "imports"
+  },
+  {
+   "src": "script:make_update_video",
+   "dst": "viz",
    "kind": "imports"
   },
   {
@@ -3629,6 +3784,21 @@
   {
    "src": "test:test_realism",
    "dst": "terrain",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_record",
+   "dst": "export3d",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_record",
+   "dst": "record",
+   "kind": "imports"
+  },
+  {
+   "src": "test:test_record",
+   "dst": "voxels",
    "kind": "imports"
   },
   {

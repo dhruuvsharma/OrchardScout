@@ -458,15 +458,20 @@ along the rows, where repeated trees and flat ground hide it: a limit of the sco
 | small #2 (vase, summer) | loss-free | 6 / 6 | +15.6 % | +2.6 % | 406 m | 13 (1.8 s) | 0.72 / 0.67 / 0.69 | 203 ms |
 | small #1 (leader, summer) | emulated Wi-Fi | 6 / 5 | +20.6 % | +2.6 % | 138 m | 0 | 0.65 / 0.64 / 0.65 | 422 ms |
 | small #1, real time at half speed | loss-free | 7 / 5 | +44.5 % | +53.8 % | 329 m | 8 (1.3 s) | 0.73 / 0.61 / 0.66 | 344 ms |
+| small #0, DA2 Large | loss-free | 8 / 6 | +61.3 % | +51.7 % | 196 m | 20 (3.5 s) | 0.72 / 0.70 / 0.71 | 3203 ms |
 | small #0 in process (no link) | - | 6 / 6 | +27.7 % | +5.3 % | 137 m | 0 | - | - |
+| small #2 in process (no link) | - | 6 / 6 | +7.3 % | +2.7 % | 287 m | 1 (0.1 s, trunk) | - | - |
 
 Emulated Wi-Fi is 30 +- 10 ms, 1 % datagram loss in short bursts and 8 Mbit/s: 10 % of
 the frames lost at least one datagram, and every one was resent and decoded (689 resends;
 the median command latency includes those waits). The first Wi-Fi flights had stopped after
 two frames: a lost key frame left every later frame undecodable while the drone waited in
 lockstep; resending unanswered frames and key frames on request fixed it. *Contacts* were
-mostly trellis and fence wires. Flights with DA2 Large over the link and a medium orchard
-over Wi-Fi are still to be scored.
+mostly trellis and fence wires. With DA2 Large (small #0) the flight failed: the odometry
+drifted (median position error 7.6 m), 8 rows for 6 and 20 contacts, although the same
+model gives the best 3-D map on a fixed route; one flight, cause not analysed yet. The
+medium orchard over Wi-Fi stopped after 86 frames because of a test-harness bug (time frozen
+by the GPU-temperature watchdog was counted as waiting; fixed) and is still to be re-run.
 
 **Weak points, as measured:**
 
@@ -505,6 +510,8 @@ python scripts/sim_drone.py --world farm --seed 0 & python scripts/ground_statio
 python scripts/calibrate_camera.py board.mp4 --cols 9 --rows 6 --square 0.025 --out phone.json
 python scripts/ground_station.py --link video --video walk.mp4 --calib phone.json        # recorded video
 python scripts/make_map_page.py runs/net/net_farm_small0_lockstep --out map.html          # shareable 3-D page
+python scripts/run_networked.py --world farm --size small --seed 2 --wifi --out runs/video -- --record runs/video/rec
+python scripts/make_update_video.py --record runs/video/rec --flight runs/video/net_farm_small2_lockstep_wifi  # dashboard video
 python scripts/eval_3d.py --size small --seed 2 --alleys 2 --pose gt                     # 3-D map vs truth
 python scripts/eval_filters.py --size small --seed 2 --alleys 2                          # filters vs truth
 ```
@@ -633,7 +640,7 @@ python scripts/eval_vo.py --size medium --seed 2 --alleys 3            # odometr
 python scripts/run_explore.py --world realistic --size small --seed 0  # realistic world
 python scripts/eval_trunks.py --world realistic --size small --seed 1  # trunk position, size
 python tools/gpu_watchdog.py --match run_explore --pause-at 65         # during batches
-pytest                                                                 # 94 tests
+pytest                                                                 # 99 tests
 ```
 
 On a GTX 1650 the camera-only agent runs at ~2-3 steps per second with three runs sharing
@@ -662,16 +669,17 @@ orchardscout/
   agent.py                  the perception and mapping pipeline, in one step() call
   voxels.py, export3d.py    3-D voxel map; HTML viewer, GLB / PLY meshes, still image
   filters.py                image filters and rule-based labels
+  record.py                 flight recorder: every panel and number, for the dashboard video
   eval3d.py                 3-D map scores against the farm world's surfaces (evaluation)
   link/                     drone <-> ground station: UDP framing, Wi-Fi emulation, H.264,
                             simulated drone, ground side, Tello, video file
   geometry.py, metrics.py, viz.py
 scripts/   run_explore, summarize, make_video, build_writeup, eval_depth, eval_vo, eval_mapping,
            sim_drone, ground_station, run_networked, summarize_net, eval_3d, eval_filters,
-           sweep_voxels, ...
+           sweep_voxels, make_update_video, ...
 tools/     gpu_watchdog, fetch_model (resumable model download), kb (knowledge graph)
-tests/     94 tests (layout, geometry, simulator, realism, farm world, scale, VO, mapping,
-           trunk fusion, hazards, voxels, filters, link, size, explorer, thermal guard)
+tests/     99 tests (layout, geometry, simulator, realism, farm world, scale, VO, mapping,
+           trunk fusion, hazards, voxels, filters, link, recorder, size, explorer, thermal guard)
 docs/      figures, demo video, one-page write-up
 ```
 
