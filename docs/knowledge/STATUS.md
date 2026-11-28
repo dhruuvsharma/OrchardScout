@@ -14,7 +14,10 @@ notes. Update it whenever the plan changes (skill `kb-update`).
   UDP, H.264, Wi-Fi emulation, Tello and video sources, calibration). README section
   "3-D map, image filters and the drone link". Results: [[3-d-map-evaluation]] (F at 0.2 m:
   perfect 0.86, DA2 Small 0.76, DA2 Large 0.81), [[filter-evaluation]],
-  [[networked-flights-v1]], [[farm-world-trunks-and-odometry]].
+  [[networked-flights-v1]], [[networked-flights-v2]], [[farm-world-trunks-and-odometry]].
+- Left running 2026-11-27 evening: `runs/net_v2/batch4.sh` (DA2 Large flights small #0 and
+  #2, medium #0 over Wi-Fi, small #2 in process). Score with `summarize_net.py runs/net_v2`
+  and add to the README table and [[networked-flights-v2]].
 
 ## Open problems (in order)
 

@@ -456,10 +456,17 @@ along the rows, where repeated trees and flat ground hide it: a limit of the sco
 |---|---|---|---|---|---|---|---|---|
 | small #0 (globe, summer) | loss-free | 6 / 6 | +16.4 % | +8.7 % | 213 m | 3 (0.3 s, wires) | 0.80 / 0.58 / 0.67 | 219 ms |
 | small #2 (vase, summer) | loss-free | 6 / 6 | +15.6 % | +2.6 % | 406 m | 13 (1.8 s) | 0.72 / 0.67 / 0.69 | 203 ms |
+| small #1 (leader, summer) | emulated Wi-Fi | 6 / 5 | +20.6 % | +2.6 % | 138 m | 0 | 0.65 / 0.64 / 0.65 | 422 ms |
 | small #1, real time at half speed | loss-free | 7 / 5 | +44.5 % | +53.8 % | 329 m | 8 (1.3 s) | 0.73 / 0.61 / 0.66 | 344 ms |
 | small #0 in process (no link) | - | 6 / 6 | +27.7 % | +5.3 % | 137 m | 0 | - | - |
 
-__NETRESULTS__
+Emulated Wi-Fi is 30 +- 10 ms, 1 % datagram loss in short bursts and 8 Mbit/s: 10 % of
+the frames lost at least one datagram, and every one was resent and decoded (689 resends;
+the median command latency includes those waits). The first Wi-Fi flights had stopped after
+two frames: a lost key frame left every later frame undecodable while the drone waited in
+lockstep; resending unanswered frames and key frames on request fixed it. *Contacts* were
+mostly trellis and fence wires. Flights with DA2 Large over the link and a medium orchard
+over Wi-Fi are still to be scored.
 
 **Weak points, as measured:**
 
@@ -495,7 +502,9 @@ Wi-Fi breaks long downloads). Isaac Lab was not used: it needs at least an RTX 3
 python scripts/run_networked.py --world farm --size small --seed 0 --out runs/net         # drone + ground station
 python scripts/run_networked.py --world farm --size small --seed 1 --wifi --out runs/net  # emulated Wi-Fi
 python scripts/sim_drone.py --world farm --seed 0 & python scripts/ground_station.py --show # two terminals
+python scripts/calibrate_camera.py board.mp4 --cols 9 --rows 6 --square 0.025 --out phone.json
 python scripts/ground_station.py --link video --video walk.mp4 --calib phone.json        # recorded video
+python scripts/make_map_page.py runs/net/net_farm_small0_lockstep --out map.html          # shareable 3-D page
 python scripts/eval_3d.py --size small --seed 2 --alleys 2 --pose gt                     # 3-D map vs truth
 python scripts/eval_filters.py --size small --seed 2 --alleys 2                          # filters vs truth
 ```

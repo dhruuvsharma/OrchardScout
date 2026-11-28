@@ -276,3 +276,17 @@ medium 8 and up, large 4 and up. Update this list after every round. See
 - Conclusion: posts must be told from trees (no crown above, uniform, taller) and the
   odometry needs work on this world (thin trunks, lumpy crowns with gaps, clutter).
 
+## Networked flights v2
+
+- Date: 2026-11-27. Commit 691f7b7 (link fixes; `runs/net_v2`, batch4.sh), DA2 Small.
+- Emulated Wi-Fi, small #1 (leader, summer): explored, rows 6/5, length +20.6 %, width
+  +2.6 %, 138 m, no contact, 3-D map 0.65 / 0.64 / 0.65, pose error median 2.2 m. Link: 239
+  of 2289 frames lost at least one datagram, all resent and decoded (689 resends, 536 of
+  36550 datagrams dropped), 56 key-frame requests (mostly after the camera's own dropped
+  frames, which leave a gap in the numbering), command latency median 422 ms (p95 6.4 s:
+  resend waits; lockstep, so not flown).
+- Still running at the end of the session (thermal-limited: the GPU held at 65-68 C, 1-3 s
+  per frame with two runs): small #0 over the link with DA2 Large (at frame 2850: 7 rows
+  estimated for 6), small #2 in process (at step 2400: 6 rows), then medium #0 over Wi-Fi
+  and small #2 with DA2 Large.
+
