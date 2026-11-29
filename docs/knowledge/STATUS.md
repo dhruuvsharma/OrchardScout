@@ -13,7 +13,7 @@ notes. Update it whenever the plan changes (skill `kb-update`).
   [[image-filters]], [[drone-link]]; results [[3-d-map-evaluation]], [[filter-evaluation]],
   [[networked-flights-v2]]; update video `docs/media/orchardscout_update.mp4`
   ([[flight-recorder-and-dashboard-video]]).
-- `world3d` local, not pushed (6d8090b, 95e0aff and notes): roll levelling for banking video
+- Pushed 2026-11-29 (`main` = `world3d`, 6d8090b and later): roll levelling for banking video
   ([[attitude-from-trunk-lines]]), tested on a downloaded FPV forest clip
   ([[fpv-forest-video-test]]): roll found in 93 % of frames, 39 trees, but the scale rests
   on an assumed height, and DA2 Small fails on real footage (use DA2 Large). Its video is in

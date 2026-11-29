@@ -248,6 +248,8 @@ Not seen yet; risks for [[real-video-test]]:
   mapped.
 - Cause: the small metric outdoor model (fine-tuned on driving scenes) does not generalise to
   a blurred, close forest view in portrait format; DA2 Large on the same frames shows trunks,
-  the ground slope and the far forest, DA3 Metric Large something in between.
+  the ground slope and the far forest, DA3 Metric Large something in between (far-to-near
+  depth ratio, 98th / 2nd percentile, on three levelled frames: DA2 Small 1.5-4.2, DA3 1.7-8.5,
+  DA2 Large 3.4-20).
 - Status: open for the small model. Real footage uses `--model da2-large` (0.35 s per frame
   at 360 x 640 on this PC, thermally paced).

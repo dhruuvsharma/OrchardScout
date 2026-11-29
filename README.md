@@ -512,23 +512,6 @@ better on real footage. Models download with `tools/fetch_model.py` (resumable; 
 Wi-Fi breaks long downloads). Isaac Lab was not used: it needs at least an RTX 3070 and
 32 GB of RAM.
 
-**Real FPV footage and a banking camera.** A first real-video test used a 16.5 s FPV clip
-from YouTube Shorts (not ours, so neither the clip nor its video is in the repository): a
-racing drone through a dense spruce forest, 720 x 1280 portrait, heavy motion blur, rolling
-by up to 69 degrees. The pipeline assumes a level camera (ground fitted in the bottom band
-of the image, the sky rule, a depth network trained on upright images), so `--level roll`
-first finds the roll from the images ([`attitude.py`](orchardscout/attitude.py)): trunks
-are vertical, so their line segments meet at the vertical vanishing point, which is 'up' in
-the camera frame; between frames, the rotation from tracked corners carries the estimate
-through blur. Each frame is then rotated level about its centre (an exact virtual rotation
-of the camera), and the corners left without image are ignored. No ground truth exists for
-this clip, so nothing is scored. The roll was measured from trunks in 93 % of the frames
-(-69 to +38 degrees), odometry lost 1 of 495 frames, 39 trees were mapped and the 3-D map
-has 114,554 cubes. Depth Anything V2 Small, the simulator default, gave an almost flat
-depth map on this footage; V2 Large worked (0.36 s per frame). The scale rests on an
-assumed 1 m flight height and a guessed 70-degree field of view, and the mapped trunks
-(11 cm wide, 1.1 m apart) suggest the drone flew higher than that.
-
 ```
 python scripts/run_networked.py --world farm --size small --seed 0 --out runs/net         # drone + ground station
 python scripts/run_networked.py --world farm --size small --seed 1 --wifi --out runs/net  # emulated Wi-Fi
@@ -536,13 +519,87 @@ python scripts/sim_drone.py --world farm --seed 0 & python scripts/ground_statio
 python scripts/calibrate_camera.py board.mp4 --cols 9 --rows 6 --square 0.025 --out phone.json
 python scripts/ground_station.py --link video --video walk.mp4 --calib phone.json        # recorded video
 python scripts/make_map_page.py runs/net/net_farm_small0_lockstep --out map.html          # shareable 3-D page
-python scripts/ground_station.py --link video --video fpv.mp4 --every 1 --width 360 --vfov 70 --level roll --pitch 9 --no-rows --no-explore --model da2-large --record runs/fpv/rec --out runs/fpv  # banking FPV video
-python scripts/make_fpv_video.py --record runs/fpv/rec --prefix runs/fpv/ground --video fpv.mp4 --out runs/fpv/fpv.mp4
 python scripts/run_networked.py --world farm --size small --seed 2 --wifi --out runs/video -- --record runs/video/rec
 python scripts/make_update_video.py --record runs/video/rec --flight runs/video/net_farm_small2_lockstep_wifi  # dashboard video
 python scripts/eval_3d.py --size small --seed 2 --alleys 2 --pose gt                     # 3-D map vs truth
 python scripts/eval_filters.py --size small --seed 2 --alleys 2                          # filters vs truth
 ```
+
+## Real FPV footage: a banking camera (test)
+
+The first real video through the ground station: a 16.5 s FPV clip from YouTube Shorts (not
+ours, so neither the clip nor the video made from it is in this repository). A racing drone
+flies through a dense spruce forest: 720 x 1280 portrait, 30 frames/s, heavy motion blur
+near a tree at 5-6 s, a caption burned into the first 1.9 s, an unknown camera, and roll of
+up to 69 degrees as it banks. There is no ground truth for this clip, so nothing below is
+scored against truth.
+
+**The tilt problem.** The pipeline assumes a level camera: the ground plane (for the depth
+scale) is fitted in the bottom band of the image and checked against the expected 'up', the
+sky rule uses a horizon row, and the depth network was trained on upright images. A
+banking drone breaks all three.
+
+**The fix: roll from the trees** ([`attitude.py`](orchardscout/attitude.py),
+`ground_station.py --link video --level roll`):
+
+* Trunks are vertical, so their line segments (LSD) meet at the vertical vanishing point,
+  which is world 'up' in the camera frame. Each segment and the camera centre span a plane;
+  'up' lies in every trunk segment's plane (RANSAC over pairs near the predicted up, then
+  least squares). The roll does not depend on the focal length; the pitch does.
+* Between frames, the rotation from tracked corners (essential matrix) predicts the next
+  'up', like a gyro: it carries the estimate through blur and views with few trunks. A
+  complementary filter pulls the prediction towards the trunk measurement, more strongly
+  the more line length supports it.
+* Each frame is rotated about its centre by the roll: an exact virtual rotation of the
+  camera, valid for any scene. Pixels left without image (the corners) are marked invalid
+  and get no depth, no features and no map updates. The pitch is kept, because the
+  per-frame ground plane already follows it (`--level full` would also fix the pitch).
+* The burned-in caption is filled in from its surroundings and ignored
+  (`--mask x0,y0,x1,y1,t0,t1`). `--no-rows` switches off the row priors (row compass and
+  lattice), which mean nothing in a forest.
+
+![Roll and pitch of the FPV clip, estimated from the images](docs/images/fpv_attitude.png)
+
+**Runs** (`runs/fpv_test`; every frame, 360 x 640, assumed vertical field of view 70
+degrees and flight height 1.0 m, camera pitch 9 degrees down):
+
+| run | depth model | roll from trunk lines | odometry lost | path (own estimate) | trees mapped | 3-D cubes | depth per frame |
+|---|---|---|---|---|---|---|---|
+| 1 (development, before 6d8090b) | DA2 Small | 93 % of frames | 3 of 495 | 14 m | 3 | 42,639 | 62 ms |
+| 2 (code of 6d8090b) | DA2 Large | 93 % | 1 of 495 | 43 m | 39 | 114,554 | 356 ms |
+| 3 (95e0aff, map box off) | DA2 Large | 93 % | 1 of 495 | 43 m | 39 | 114,554 | 364 ms |
+
+* **Attitude:** roll -69 to +38 degrees (median |roll| 8), pitch -35 to +12 degrees. In the
+  7 % of frames with too few trunk lines (mostly the blurred near-miss) the frame-to-frame
+  rotation carried the estimate. The levelled frames we looked at show upright trunks.
+* **Depth:** Depth Anything V2 Small, our simulator default, gave an almost flat depth map
+  on this footage, and with it the odometry crawled (14 m in 16.5 s) and the heading swung
+  round. On three levelled frames, the ratio of far to near depth (98th to 2nd percentile)
+  was 1.5-4.2 for DA2 Small, 1.7-8.5 for DA3 Metric Large and 3.4-20 for DA2 Large; only
+  DA2 Large shows the trunks, the ground sloping away and the far forest clearly. It costs
+  0.36 s per frame here (the GPU guard paced the runs, peak 64-66 C; 18 min for the
+  clip).
+* **Repeatability:** runs 2 and 3 gave identical numbers.
+* **Scale is not measured.** It rests on the assumed 1 m flight height and the guessed field
+  of view. The mapped trunks come out 11 cm wide (median, 29 measured) and 1.1 m from their
+  nearest neighbour: small for this stand, so the drone probably flew higher and faster than
+  the 2.6 m/s the estimate implies.
+* **Unverified:** the estimated path turns almost fully round during the near-miss (5-7 s),
+  in heavy blur. It may be real or partly drift; nothing in the clip can tell.
+* **Unit tests** (`tests/test_attitude.py`, synthetic trunk images at known attitudes):
+  roll and pitch within 1.5 degrees for rolls up to 50 degrees, tracking through a banking
+  turn, levelling leaves zero roll and keeps the pitch, and invalid pixels never reach depth,
+  features or maps.
+
+![3-D map of the forest clip (cubes coloured by height; magenta: the estimated path)](docs/images/fpv_map3d.jpg)
+
+```
+python scripts/ground_station.py --link video --video fpv.mp4 --every 1 --width 360 --vfov 70 --level roll --pitch 9 --no-rows --no-explore --model da2-large --record runs/fpv/rec --out runs/fpv
+python scripts/make_fpv_video.py --record runs/fpv/rec --prefix runs/fpv/ground --video fpv.mp4 --out runs/fpv/fpv.mp4  # dashboard video
+```
+
+Next: our own footage, with a calibrated camera and a logged IMU and height (the phone test,
+then a Tello), so that scale and path can be checked.
 
 ## How it works
 
@@ -716,7 +773,8 @@ docs/      figures, demo video, one-page write-up
 ## Limitations and next steps
 
 * Simulation, with rasterised rendering; the only real footage so far is one downloaded FPV
-  forest clip with no ground truth (above). Numbers on real orchard footage would differ.
+  forest clip with no ground truth ([Real FPV footage](#real-fpv-footage-a-banking-camera-test)).
+  Numbers on real orchard footage would differ.
   Isaac Lab / Isaac Sim needs at least an RTX 3070 and 32 GB of RAM, more than this PC
   has. Next: real orchard video through the ground station ([`ground_station.py --link
   video`](scripts/ground_station.py)) for the sim-to-real gap, then a Tello.
